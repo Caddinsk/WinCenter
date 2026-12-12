@@ -1,0 +1,12 @@
+# Build artifacts (executables are published in GitHub Releases)
+dist/
+bin/
+obj/
+*.user
+*.suo
+*.log
+*.tmp
+
+# Local user settings
+mododownload-config.json
+mododownload-last.json

@@ -1,0 +1,853 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="WinCenter"
+        Width="940" Height="648"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI Variable, Segoe UI">
+  <Window.Resources>
+    <!-- Static Subtle Micro-Dot Grid Background (underneath animated twinkling pixels!) -->
+    <DrawingBrush x:Key="BaseDotGrid" TileMode="Tile" Viewport="0,0,44,44" ViewportUnits="Absolute">
+      <DrawingBrush.Drawing>
+        <DrawingGroup>
+          <GeometryDrawing Brush="#050507">
+            <GeometryDrawing.Geometry>
+              <RectangleGeometry Rect="0,0,44,44"/>
+            </GeometryDrawing.Geometry>
+          </GeometryDrawing>
+          <GeometryDrawing Brush="#15151A">
+            <GeometryDrawing.Geometry>
+              <GeometryGroup>
+                <RectangleGeometry Rect="10,10,1.6,1.6"/>
+                <RectangleGeometry Rect="32,28,1.6,1.6"/>
+              </GeometryGroup>
+            </GeometryDrawing.Geometry>
+          </GeometryDrawing>
+        </DrawingGroup>
+      </DrawingBrush.Drawing>
+    </DrawingBrush>
+
+    <!-- Pure iOS / Vercel Pill Toggle Switch -->
+    <Style x:Key="PillToggle" TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Width" Value="44"/>
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Grid>
+              <Border x:Name="Track" Width="44" Height="24" CornerRadius="12" Background="#23232A" BorderBrush="#2E2E38" BorderThickness="1"/>
+              <Ellipse x:Name="Thumb" Width="18" Height="18" Fill="#8A8A96" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="3,0,0,0"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Track" Property="Background" Value="#FFFFFF"/>
+                <Setter TargetName="Track" Property="BorderBrush" Value="#FFFFFF"/>
+                <Setter TargetName="Thumb" Property="Fill" Value="#09090C"/>
+                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+                <Setter TargetName="Thumb" Property="Margin" Value="0,0,3,0"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Track" Property="BorderBrush" Value="#666676"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Primary White Pill CTA Button -->
+    <Style x:Key="WhitePillBtn" TargetType="Button">
+      <Setter Property="Background" Value="#FFFFFF"/>
+      <Setter Property="Foreground" Value="#070709"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="22,10"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="20" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#E2E2E8"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#C8C8D2"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Ghost Pill Button -->
+    <Style x:Key="GhostPillBtn" TargetType="Button">
+      <Setter Property="Background" Value="#0B0B0E"/>
+      <Setter Property="Foreground" Value="#D4D4DC"/>
+      <Setter Property="BorderBrush" Value="#26262F"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="15,9"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="19" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#16161C"/>
+                <Setter TargetName="bd" Property="BorderBrush" Value="#525262"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Compact Row Action Button -->
+    <Style x:Key="RowActionBtn" TargetType="Button">
+      <Setter Property="Background" Value="#141419"/>
+      <Setter Property="Foreground" Value="#E4E4E9"/>
+      <Setter Property="BorderBrush" Value="#2A2A34"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="12,5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#1F1F28"/>
+                <Setter TargetName="bd" Property="BorderBrush" Value="#5A5A6C"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Minimalist Window Titlebar Button -->
+    <Style x:Key="WinBarBtn" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#8A8A96"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Width" Value="34"/>
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#1A1A22"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Left Floating Card Nav Button -->
+    <Style x:Key="SideNavBtn" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#848490"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Height" Value="38"/>
+      <Setter Property="Margin" Value="0,2"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="12,0">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#131318"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Noir Search Box -->
+    <Style x:Key="NoirTextBox" TargetType="TextBox">
+      <Setter Property="Background" Value="#0C0C0F"/>
+      <Setter Property="Foreground" Value="#FFFFFF"/>
+      <Setter Property="CaretBrush" Value="#FFFFFF"/>
+      <Setter Property="BorderBrush" Value="#24242D"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="11,7"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10">
+              <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Margin="2,0"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="#606072"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Noir ComboBox -->
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="#E4E4E9"/>
+      <Setter Property="Background" Value="#141419"/>
+      <Setter Property="BorderBrush" Value="#2A2A34"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton Name="ToggleButton" Focusable="False"
+                            IsChecked="{Binding Path=IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                            ClickMode="Press" Cursor="Hand">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="bd" Background="#141419" BorderBrush="#2A2A34" BorderThickness="1" CornerRadius="8">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition/>
+                          <ColumnDefinition Width="20"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="1" Text="▾" Foreground="#8A8A96" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="bd" Property="BorderBrush" Value="#555566"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter Name="ContentSite" IsHitTestVisible="False"
+                                Content="{TemplateBinding SelectionBoxItem}"
+                                Margin="10,4,22,4" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+              <Popup Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
+                     AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                <Border Background="#0E0E12" BorderBrush="#343440" BorderThickness="1" CornerRadius="8"
+                        MinWidth="{TemplateBinding ActualWidth}" Margin="0,3,0,0" Padding="3">
+                  <ScrollViewer MaxHeight="200">
+                    <StackPanel IsItemsHost="True"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="#D4D4DC"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="8,5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#202028"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Pitch-Black DataGrid -->
+    <Style x:Key="NoirGrid" TargetType="DataGrid">
+      <Setter Property="Background" Value="#0A0A0D"/>
+      <Setter Property="Foreground" Value="#DCDCE4"/>
+      <Setter Property="BorderBrush" Value="#1F1F26"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="RowBackground" Value="#0A0A0D"/>
+      <Setter Property="AlternatingRowBackground" Value="#0E0E12"/>
+      <Setter Property="HorizontalGridLinesBrush" Value="#17171D"/>
+      <Setter Property="VerticalGridLinesBrush" Value="Transparent"/>
+      <Setter Property="HeadersVisibility" Value="Column"/>
+      <Setter Property="AutoGenerateColumns" Value="False"/>
+      <Setter Property="IsReadOnly" Value="True"/>
+      <Setter Property="SelectionMode" Value="Single"/>
+      <Setter Property="SelectionUnit" Value="FullRow"/>
+      <Setter Property="CanUserResizeRows" Value="False"/>
+      <Setter Property="RowHeight" Value="32"/>
+      <Setter Property="FontSize" Value="11.5"/>
+    </Style>
+    <Style TargetType="DataGridColumnHeader">
+      <Setter Property="Background" Value="#0E0E12"/>
+      <Setter Property="Foreground" Value="#7A7A86"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="10.5"/>
+      <Setter Property="Padding" Value="10,8"/>
+      <Setter Property="BorderBrush" Value="#1F1F26"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+    </Style>
+    <Style TargetType="DataGridCell">
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="8,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DataGridCell">
+            <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter Property="Background" Value="#1E1E26"/>
+          <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Resources>
+
+  <!-- Outer Rounded Window Shell -->
+  <Border Background="{StaticResource BaseDotGrid}" BorderBrush="#23232B" BorderThickness="1" CornerRadius="12" Margin="8" ClipToBounds="True">
+    <Border.Effect>
+      <DropShadowEffect BlurRadius="22" ShadowDepth="0" Color="#000000" Opacity="0.86"/>
+    </Border.Effect>
+
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="40"/>
+        <RowDefinition Height="*"/>
+      </Grid.RowDefinitions>
+
+      <!-- GPU-ACCELERATED ANIMATED TWINKLING PIXELS LAYER (behind content, 0% CPU!) -->
+      <Canvas x:Name="AnimDotCanvas" Grid.Row="1" IsHitTestVisible="False" ClipToBounds="True"/>
+
+      <!-- HAIRLINE TITLE BAR -->
+      <Border x:Name="HeaderDrag" Grid.Row="0" Background="#09090B" BorderBrush="#1B1B22" BorderThickness="0,0,0,1" CornerRadius="12,12,0,0" Padding="14,0,8,0">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+
+          <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <Image x:Name="TitleLogoImg" Width="22" Height="22" Margin="0,0,9,0" RenderOptions.BitmapScalingMode="Fant" SnapsToDevicePixels="True"/>
+            <TextBlock Text="WinCenter" Foreground="#E4E4E9" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </StackPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock x:Name="HdrTelemetry" Text="CPU 0%  ·  RAM 0 / 32 GB  ·  ↓ 0,0 MB/s" Foreground="#6C6C78" FontSize="11"/>
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="BtnPin" Content="📌" Style="{StaticResource WinBarBtn}" FontSize="10.5" ToolTip="Fixar no topo"/>
+            <Button x:Name="BtnMin" Content="—" Style="{StaticResource WinBarBtn}" ToolTip="Minimizar para a bandeja (mantém ativo)"/>
+            <Button x:Name="BtnClose" Content="✕" Style="{StaticResource WinBarBtn}" ToolTip="Fechar (restaura plano original)"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- MAIN TWO-COLUMN LAYOUT -->
+      <Grid Grid.Row="1" Margin="20,18,22,20">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="248"/>
+          <ColumnDefinition Width="22"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- FLOATING LEFT HERO / NAV CARD -->
+        <Border Grid.Column="0" Background="#EA0A0A0D" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="16" Padding="18,22,18,16">
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Hero Brand Emblem (uses crisp embedded icon.ico!) -->
+            <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,4,0,22">
+              <Image x:Name="HeroLogoImg" Width="88" Height="88" HorizontalAlignment="Center" Margin="0,0,0,14" RenderOptions.BitmapScalingMode="Fant" SnapsToDevicePixels="True"/>
+              <TextBlock Text="WinCenter" Foreground="#FFFFFF" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center"/>
+              <TextBlock Text="Controle total de energia, inicialização, processos e rede em uma experiência limpa e instantânea."
+                         Foreground="#787884" FontSize="11.5" TextAlignment="Center" TextWrapping="Wrap" Margin="4,8,4,0" LineHeight="17"/>
+            </StackPanel>
+
+            <!-- Minimal Vertical Navigation -->
+            <StackPanel Grid.Row="1" VerticalAlignment="Top">
+              <Button x:Name="NavDownload" Style="{StaticResource SideNavBtn}">
+                <Grid>
+                  <TextBlock Text="Modo Download" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <Ellipse x:Name="DotDownload" Width="6" Height="6" Fill="#00D4FF" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Button>
+
+              <Button x:Name="NavStartup" Style="{StaticResource SideNavBtn}">
+                <Grid>
+                  <TextBlock Text="Inicialização" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <Ellipse x:Name="DotStartup" Width="6" Height="6" Fill="#00D4FF" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
+                </Grid>
+              </Button>
+
+              <Button x:Name="NavProcesses" Style="{StaticResource SideNavBtn}">
+                <Grid>
+                  <TextBlock Text="Processos" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <Ellipse x:Name="DotProcesses" Width="6" Height="6" Fill="#00D4FF" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
+                </Grid>
+              </Button>
+
+              <Button x:Name="NavNetwork" Style="{StaticResource SideNavBtn}">
+                <Grid>
+                  <TextBlock Text="Rede &amp; Auditoria" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <Ellipse x:Name="DotNetwork" Width="6" Height="6" Fill="#00D4FF" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
+                </Grid>
+              </Button>
+
+              <Button x:Name="NavSystem" Style="{StaticResource SideNavBtn}">
+                <Grid>
+                  <TextBlock Text="Sistema &amp; Limpeza" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <Ellipse x:Name="DotSystem" Width="6" Height="6" Fill="#00D4FF" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
+                </Grid>
+              </Button>
+            </StackPanel>
+
+            <!-- Bottom Status Pill inside Left Card -->
+            <Border Grid.Row="2" Background="#111116" BorderBrush="#202028" BorderThickness="1" CornerRadius="10" Padding="12,9">
+              <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                  <Ellipse x:Name="SideDot" Width="7" Height="7" Fill="#6C6C78" Margin="0,0,7,0"/>
+                  <TextBlock x:Name="SideModeLabel" Text="Modo Normal" Foreground="#D4D4DC" FontSize="11.5" FontWeight="SemiBold"/>
+                </StackPanel>
+                <TextBlock x:Name="SideSubInfo" Text="Normal · 00:00:00" Foreground="#6C6C78" FontSize="10.5" Margin="14,3,0,0"/>
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Border>
+
+        <!-- RIGHT WORKSPACE -->
+        <Grid Grid.Column="2">
+
+          <!-- TAB 1: MODO DOWNLOAD. -->
+          <Grid x:Name="PageDownload" Visibility="Visible">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,14">
+              <TextBlock Text="Modo Download." Foreground="#FFFFFF" FontSize="28" FontWeight="Bold"/>
+              <TextBlock Text="Economize energia com monitores desligados e desligue o PC ao concluir." Foreground="#848490" FontSize="12.5" Margin="0,3,0,0"/>
+            </StackPanel>
+
+            <Border Grid.Row="1" Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,10">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="180"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                  <TextBlock Text="REDE" Foreground="#6C6C78" FontSize="9.5" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtSpeed" Text="0,0 MB/s" Foreground="#00D4FF" FontSize="15.5" FontWeight="Bold" Margin="0,1,0,0"/>
+                  <TextBlock x:Name="TxtMbps" Text="0 Mbps" Foreground="#585864" FontSize="10"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1">
+                  <TextBlock Text="DISCO SSD" Foreground="#6C6C78" FontSize="9.5" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtDisk" Text="0,0 MB/s" Foreground="#E4E4E9" FontSize="15.5" FontWeight="Bold" Margin="0,1,0,0"/>
+                  <TextBlock Text="Descompactação" Foreground="#585864" FontSize="10"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock Text="BAIXADO" Foreground="#6C6C78" FontSize="9.5" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtTotal" Text="0 MB" Foreground="#FFFFFF" FontSize="15.5" FontWeight="Bold" Margin="0,1,0,0"/>
+                  <TextBlock x:Name="TxtPeak" Text="Pico: 0,0 MB/s" Foreground="#585864" FontSize="10"/>
+                </StackPanel>
+                <Border Grid.Column="3" Background="#08080A" BorderBrush="#1A1A20" BorderThickness="1" CornerRadius="8" Padding="4,3" Height="42">
+                  <Canvas x:Name="SparkCanvas" ClipToBounds="True">
+                    <Polygon x:Name="SparkArea">
+                      <Polygon.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                          <GradientStop Color="#3800D4FF" Offset="0"/>
+                          <GradientStop Color="#0000D4FF" Offset="1"/>
+                        </LinearGradientBrush>
+                      </Polygon.Fill>
+                    </Polygon>
+                    <Polyline x:Name="SparkLine" Stroke="#00D4FF" StrokeThickness="1.6" StrokeLineJoin="Round"/>
+                  </Canvas>
+                </Border>
+              </Grid>
+            </Border>
+
+            <StackPanel Grid.Row="2" VerticalAlignment="Top">
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Apagar monitores automaticamente" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
+                    <TextBlock Text="Desliga todas as telas após 3s ao ativar o Modo Download" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="ChkAutoMonitorOff" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Desligar automático sem tráfego" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
+                    <TextBlock Text="Executa ação escolhida após rede ficar ociosa (aviso de 60s)" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="ChkAutoIdle" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Aguardar disco (Steam / Epic)" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
+                    <TextBlock Text="Não desliga enquanto o SSD ainda estiver descompactando o jogo" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="ChkWaitDisk" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Silenciar áudio durante download" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
+                    <TextBlock Text="Corta notificações à noite e devolve o som ao encerrar o modo" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="ChkAutoMute" Style="{StaticResource PillToggle}" IsChecked="False" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+                <StackPanel>
+                  <Grid Margin="0,0,0,7">
+                    <TextBlock Text="PARÂMETROS DE ENERGIA E AUTOMAÇÃO" Foreground="#6C6C78" FontSize="9.8" FontWeight="SemiBold"/>
+                    <CheckBox x:Name="ChkRequireStart" Content="Só contar após iniciar tráfego" IsChecked="True" Foreground="#8A8A96" FontSize="10.5" HorizontalAlignment="Right" Cursor="Hand"/>
+                  </Grid>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="1.2*"/>
+                      <ColumnDefinition Width="6"/>
+                      <ColumnDefinition Width="0.8*"/>
+                      <ColumnDefinition Width="6"/>
+                      <ColumnDefinition Width="0.85*"/>
+                      <ColumnDefinition Width="6"/>
+                      <ColumnDefinition Width="0.8*"/>
+                      <ColumnDefinition Width="6"/>
+                      <ColumnDefinition Width="0.85*"/>
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="CmbEndAction" Grid.Column="0" SelectedIndex="0" ToolTip="Ação ao ficar sem tráfego">
+                      <ComboBoxItem Content="Desligar PC"/>
+                      <ComboBoxItem Content="Suspender PC"/>
+                      <ComboBoxItem Content="Hibernar PC"/>
+                      <ComboBoxItem Content="Voltar Normal"/>
+                    </ComboBox>
+                    <ComboBox x:Name="CmbIdleMinutes" Grid.Column="2" SelectedIndex="1" ToolTip="Tempo sem tráfego">
+                      <ComboBoxItem Content="3 min" Tag="3"/>
+                      <ComboBoxItem Content="5 min" Tag="5"/>
+                      <ComboBoxItem Content="10 min" Tag="10"/>
+                      <ComboBoxItem Content="15 min" Tag="15"/>
+                      <ComboBoxItem Content="30 min" Tag="30"/>
+                    </ComboBox>
+                    <ComboBox x:Name="CmbThreshold" Grid.Column="4" SelectedIndex="1" ToolTip="Limite mínimo de tráfego">
+                      <ComboBoxItem Content="&lt; 0,2 MB/s" Tag="0.2"/>
+                      <ComboBoxItem Content="&lt; 0,5 MB/s" Tag="0.5"/>
+                      <ComboBoxItem Content="&lt; 1,0 MB/s" Tag="1.0"/>
+                      <ComboBoxItem Content="&lt; 2,0 MB/s" Tag="2.0"/>
+                    </ComboBox>
+                    <ComboBox x:Name="CmbCpuCap" Grid.Column="6" SelectedIndex="1" ToolTip="Teto da CPU no modo econômico">
+                      <ComboBoxItem Content="CPU 30%" Tag="30"/>
+                      <ComboBoxItem Content="CPU 45%" Tag="45"/>
+                      <ComboBoxItem Content="CPU 60%" Tag="60"/>
+                      <ComboBoxItem Content="CPU 80%" Tag="80"/>
+                    </ComboBox>
+                    <ComboBox x:Name="CmbFixedTimer" Grid.Column="8" SelectedIndex="0" ToolTip="Timer fixo para desligar">
+                      <ComboBoxItem Content="Timer: Off" Tag="0"/>
+                      <ComboBoxItem Content="Em 1h" Tag="60"/>
+                      <ComboBoxItem Content="Em 2h" Tag="120"/>
+                      <ComboBoxItem Content="Em 3h" Tag="180"/>
+                      <ComboBoxItem Content="Em 4h" Tag="240"/>
+                      <ComboBoxItem Content="Em 6h" Tag="360"/>
+                    </ComboBox>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <Grid Margin="2,2,2,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="TxtAutoStatus" Text="Pronto. Clique em Ativar modo para economizar energia." Foreground="#7A7A86" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                  <Button x:Name="BtnSnooze" Content="+10m" Visibility="Collapsed" Style="{StaticResource RowActionBtn}" Padding="9,3" FontSize="10.5" Margin="6,0,0,0"/>
+                  <Button x:Name="BtnCancelAction" Content="Cancelar" Visibility="Collapsed" Style="{StaticResource RowActionBtn}" Padding="9,3" FontSize="10.5" Margin="5,0,0,0" Foreground="#FB7185" BorderBrush="#4C1D2D"/>
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+
+            <Grid Grid.Row="3" Margin="0,12,0,0">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <Button x:Name="BtnMonitorOff" Content="Apagar telas" Style="{StaticResource GhostPillBtn}" Margin="0,0,8,0"/>
+                <Button x:Name="BtnCyclePlan" Content="Plano: Normal" Style="{StaticResource GhostPillBtn}" Margin="0,0,8,0"/>
+                <Button x:Name="BtnMuteQuick" Content="Som: On" Style="{StaticResource GhostPillBtn}"/>
+              </StackPanel>
+              <Button x:Name="BtnToggleMode" Content="Ativar modo →" Style="{StaticResource WhitePillBtn}" HorizontalAlignment="Right"/>
+            </Grid>
+          </Grid>
+
+          <!-- TAB 2: INICIALIZACAO. -->
+          <Grid x:Name="PageStartup" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,14">
+              <TextBlock Text="Inicialização." Foreground="#FFFFFF" FontSize="28" FontWeight="Bold"/>
+              <TextBlock x:Name="TxtStartupSummary" Text="Controle tudo que inicia com o Windows — Registro, Pastas e Apps UWP." Foreground="#848490" FontSize="12.5" Margin="0,3,0,0"/>
+            </StackPanel>
+
+            <Grid Grid.Row="1" Margin="0,0,0,10">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <TextBox x:Name="TxtStartupSearch" Style="{StaticResource NoirTextBox}" ToolTip="Buscar programa"/>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
+                <Button x:Name="BtnStartFilterAll" Content="Todos" Style="{StaticResource RowActionBtn}" Margin="0,0,5,0"/>
+                <Button x:Name="BtnStartFilterOn" Content="Ativos" Style="{StaticResource RowActionBtn}" Margin="0,0,5,0"/>
+                <Button x:Name="BtnRefreshStartup" Content="↻ Atualizar" Style="{StaticResource RowActionBtn}"/>
+              </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="2" CornerRadius="12" BorderBrush="#1F1F26" BorderThickness="1" ClipToBounds="True" Margin="0,0,0,12">
+              <DataGrid x:Name="GridStartup" Style="{StaticResource NoirGrid}" BorderThickness="0">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="STATUS" Binding="{Binding StatusLabel}" Width="88"/>
+                  <DataGridTextColumn Header="PROGRAMA" Binding="{Binding Name}" Width="155"/>
+                  <DataGridTextColumn Header="ORIGEM" Binding="{Binding Source}" Width="118"/>
+                  <DataGridTextColumn Header="ASSINATURA" Binding="{Binding Signature}" Width="130"/>
+                  <DataGridTextColumn Header="COMANDO / LOCAL" Binding="{Binding Command}" Width="*"/>
+                </DataGrid.Columns>
+              </DataGrid>
+            </Border>
+
+            <Grid Grid.Row="3">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <Button x:Name="BtnStartOpenDir" Content="Abrir local" Style="{StaticResource GhostPillBtn}" Margin="0,0,7,0"/>
+                <Button x:Name="BtnStartHash" Content="SHA-256" Style="{StaticResource GhostPillBtn}" Margin="0,0,7,0"/>
+                <Button x:Name="BtnStartDelete" Content="Remover" Style="{StaticResource GhostPillBtn}" Foreground="#FDA4AF" BorderBrush="#4C1D2D"/>
+                <TextBlock x:Name="TxtStartupMsg" Text="" Foreground="#00D4FF" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0"/>
+              </StackPanel>
+              <Button x:Name="BtnStartToggle" Content="Ativar / Desativar →" Style="{StaticResource WhitePillBtn}" HorizontalAlignment="Right"/>
+            </Grid>
+          </Grid>
+
+          <!-- TAB 3: PROCESSOS. -->
+          <Grid x:Name="PageProcesses" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,14">
+              <TextBlock Text="Processos." Foreground="#FFFFFF" FontSize="28" FontWeight="Bold"/>
+              <TextBlock x:Name="TxtProcSummary" Text="Monitore uso de RAM e CPU, valide assinaturas digitais ou encerre tarefas." Foreground="#848490" FontSize="12.5" Margin="0,3,0,0"/>
+            </StackPanel>
+
+            <Grid Grid.Row="1" Margin="0,0,0,10">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <TextBox x:Name="TxtProcSearch" Style="{StaticResource NoirTextBox}" ToolTip="Buscar processo"/>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
+                <Button x:Name="BtnSortRam" Content="RAM" Style="{StaticResource RowActionBtn}" Margin="0,0,5,0"/>
+                <Button x:Name="BtnSortCpu" Content="CPU" Style="{StaticResource RowActionBtn}" Margin="0,0,5,0"/>
+                <Button x:Name="BtnSortName" Content="A–Z" Style="{StaticResource RowActionBtn}" Margin="0,0,5,0"/>
+                <Button x:Name="BtnRefreshProcs" Content="↻ Atualizar" Style="{StaticResource RowActionBtn}"/>
+              </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="2" CornerRadius="12" BorderBrush="#1F1F26" BorderThickness="1" ClipToBounds="True" Margin="0,0,0,12">
+              <DataGrid x:Name="GridProcs" Style="{StaticResource NoirGrid}" BorderThickness="0">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="PROCESSO" Binding="{Binding Name}" Width="180"/>
+                  <DataGridTextColumn Header="PID" Binding="{Binding PID}" Width="65"/>
+                  <DataGridTextColumn Header="RAM (MB)" Binding="{Binding RamMB}" Width="82"/>
+                  <DataGridTextColumn Header="CPU (s)" Binding="{Binding CpuSec}" Width="72"/>
+                  <DataGridTextColumn Header="CAMINHO" Binding="{Binding Path}" Width="*"/>
+                </DataGrid.Columns>
+              </DataGrid>
+            </Border>
+
+            <Grid Grid.Row="3">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <Button x:Name="BtnProcOpenDir" Content="Abrir local" Style="{StaticResource GhostPillBtn}" Margin="0,0,7,0"/>
+                <Button x:Name="BtnProcInspect" Content="Assinatura + SHA-256" Style="{StaticResource GhostPillBtn}"/>
+                <TextBlock x:Name="TxtProcMsg" Text="" Foreground="#00D4FF" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0"/>
+              </StackPanel>
+              <Button x:Name="BtnKillProc" Content="Encerrar →" Style="{StaticResource WhitePillBtn}" HorizontalAlignment="Right"/>
+            </Grid>
+          </Grid>
+
+          <!-- TAB 4: REDE. -->
+          <Grid x:Name="PageNetwork" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,14">
+              <TextBlock Text="Rede." Foreground="#FFFFFF" FontSize="28" FontWeight="Bold"/>
+              <TextBlock x:Name="TxtNetSummary" Text="Auditoria manual em tempo real de todos os processos conectados à internet." Foreground="#848490" FontSize="12.5" Margin="0,3,0,0"/>
+            </StackPanel>
+
+            <Grid Grid.Row="1" Margin="0,0,0,10">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <TextBox x:Name="TxtNetSearch" Style="{StaticResource NoirTextBox}" ToolTip="Filtrar por processo, IP ou porta"/>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
+                <Button x:Name="BtnOpenFirewall" Content="Firewall" Style="{StaticResource RowActionBtn}" Margin="0,0,5,0"/>
+                <Button x:Name="BtnRefreshNet" Content="↻ Atualizar" Style="{StaticResource RowActionBtn}"/>
+              </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="2" CornerRadius="12" BorderBrush="#1F1F26" BorderThickness="1" ClipToBounds="True" Margin="0,0,0,12">
+              <DataGrid x:Name="GridNet" Style="{StaticResource NoirGrid}" BorderThickness="0">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="PROCESSO" Binding="{Binding ProcessName}" Width="145"/>
+                  <DataGridTextColumn Header="PID" Binding="{Binding PID}" Width="58"/>
+                  <DataGridTextColumn Header="IP REMOTO" Binding="{Binding RemoteAddress}" Width="135"/>
+                  <DataGridTextColumn Header="PORTA" Binding="{Binding RemotePort}" Width="62"/>
+                  <DataGridTextColumn Header="EXECUTÁVEL" Binding="{Binding Path}" Width="*"/>
+                </DataGrid.Columns>
+              </DataGrid>
+            </Border>
+
+            <Grid Grid.Row="3">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <Button x:Name="BtnNetOpenDir" Content="Abrir local" Style="{StaticResource GhostPillBtn}" Margin="0,0,7,0"/>
+                <Button x:Name="BtnNetInspect" Content="Assinatura + SHA-256" Style="{StaticResource GhostPillBtn}"/>
+                <TextBlock x:Name="TxtNetMsg" Text="" Foreground="#00D4FF" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0"/>
+              </StackPanel>
+              <Button x:Name="BtnKillNetProc" Content="Encerrar →" Style="{StaticResource WhitePillBtn}" HorizontalAlignment="Right"/>
+            </Grid>
+          </Grid>
+
+          <!-- TAB 5: SISTEMA. -->
+          <Grid x:Name="PageSystem" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,14">
+              <TextBlock Text="Sistema." Foreground="#FFFFFF" FontSize="28" FontWeight="Bold"/>
+              <TextBlock Text="Discos locais, visual animado e manutenção rápida sem programas pesados." Foreground="#848490" FontSize="12.5" Margin="0,3,0,0"/>
+            </StackPanel>
+
+            <UniformGrid x:Name="DiskCardsPanel" Grid.Row="1" Columns="2" Margin="0,0,0,10"/>
+
+            <StackPanel Grid.Row="2" VerticalAlignment="Top">
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Animação do fundo (partículas)" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
+                    <TextBlock Text="Pontos luminosos suaves na GPU (pausa automaticamente ao minimizar)" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="ChkAnimateBg" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Limpar arquivos temporários" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
+                    <TextBlock Text="Remove arquivos temporários do usuário com segurança e libera espaço" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
+                  </StackPanel>
+                  <Button x:Name="BtnCleanTemp" Content="Limpar" Style="{StaticResource RowActionBtn}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Limpar cache DNS &amp; Reiniciar Explorer" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
+                    <TextBlock Text="Renova rotas de rede ou recarrega a barra de tarefas e menu de contexto" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="BtnFlushDns" Content="DNS" Style="{StaticResource RowActionBtn}" Margin="0,0,6,0"/>
+                    <Button x:Name="BtnRestartExp" Content="Explorer" Style="{StaticResource RowActionBtn}"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10">
+                <StackPanel>
+                  <TextBlock Text="STATUS DA MANUTENÇÃO" Foreground="#6C6C78" FontSize="9.8" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtSysLog" Text="Pronto. Escolha uma ação acima ou abra os atalhos do Windows." Foreground="#A0A0AC" FontSize="11.5" Margin="0,3,0,0"/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <Grid Grid.Row="3" Margin="0,12,0,0">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Button x:Name="BtnOpenDisplay" Content="Monitor (Hz)" Style="{StaticResource GhostPillBtn}" Margin="0,0,7,0"/>
+                <Button x:Name="BtnOpenTaskMgr" Content="Gerenciador" Style="{StaticResource GhostPillBtn}" Margin="0,0,7,0"/>
+                <Button x:Name="BtnOpenSec" Content="Segurança Win" Style="{StaticResource GhostPillBtn}"/>
+              </StackPanel>
+              <Button x:Name="BtnRefreshDisks" Content="Atualizar discos →" Style="{StaticResource WhitePillBtn}" HorizontalAlignment="Right"/>
+            </Grid>
+          </Grid>
+
+        </Grid>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>
