@@ -1,7 +1,7 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="WinCenter"
-        Width="940" Height="648"
+        Width="940" Height="692"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI Variable, Segoe UI">
@@ -406,10 +406,17 @@
 
             <!-- Minimal Vertical Navigation -->
             <StackPanel Grid.Row="1" VerticalAlignment="Top">
+              <Button x:Name="NavPerformance" Style="{StaticResource SideNavBtn}">
+                <Grid>
+                  <TextBlock Text="Modo Desempenho" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <Ellipse x:Name="DotPerformance" Width="6" Height="6" Fill="#34D399" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Button>
+
               <Button x:Name="NavDownload" Style="{StaticResource SideNavBtn}">
                 <Grid>
                   <TextBlock Text="Modo Download" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                  <Ellipse x:Name="DotDownload" Width="6" Height="6" Fill="#00D4FF" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  <Ellipse x:Name="DotDownload" Width="6" Height="6" Fill="#00D4FF" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
                 </Grid>
               </Button>
 
@@ -458,8 +465,8 @@
         <!-- RIGHT WORKSPACE -->
         <Grid Grid.Column="2">
 
-          <!-- TAB 1: MODO DOWNLOAD. -->
-          <Grid x:Name="PageDownload" Visibility="Visible">
+          <!-- TAB 1: MODO DESEMPENHO. -->
+          <Grid x:Name="PagePerformance" Visibility="Visible">
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto"/>
               <RowDefinition Height="Auto"/>
@@ -467,12 +474,168 @@
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0" Margin="0,0,0,14">
-              <TextBlock Text="Modo Download." Foreground="#FFFFFF" FontSize="28" FontWeight="Bold"/>
-              <TextBlock Text="Economize energia com monitores desligados e desligue o PC ao concluir." Foreground="#848490" FontSize="12.5" Margin="0,3,0,0"/>
+            <StackPanel Grid.Row="0" Margin="0,0,0,10">
+              <TextBlock Text="Modo Desempenho." Foreground="#FFFFFF" FontSize="28" FontWeight="Bold"/>
+              <TextBlock Text="Libere 100% da CPU, bloqueie distrações e monitore ping/jitter em tempo real." Foreground="#848490" FontSize="12.5" Margin="0,3,0,0"/>
             </StackPanel>
 
-            <Border Grid.Row="1" Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,10">
+            <Border Grid.Row="1" Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,8">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="0.72*"/>
+                  <ColumnDefinition Width="1.12*"/>
+                  <ColumnDefinition Width="1.15*"/>
+                  <ColumnDefinition Width="1.05*"/>
+                  <ColumnDefinition Width="146"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                  <TextBlock Text="CPU" Foreground="#6C6C78" FontSize="9.5" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtPerfCpu" Text="0%" Foreground="#34D399" FontSize="15" FontWeight="Bold" Margin="0,1,0,0"/>
+                  <TextBlock x:Name="TxtPerfCpuSub" Text="Normal" Foreground="#585864" FontSize="10"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1">
+                  <TextBlock Text="MEMÓRIA RAM" Foreground="#6C6C78" FontSize="9.5" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtPerfRam" Text="0,0 / 32 GB" Foreground="#FFFFFF" FontSize="15" FontWeight="Bold" Margin="0,1,0,0"/>
+                  <TextBlock x:Name="TxtPerfRamSub" Text="Livre: 0,0 GB" Foreground="#585864" FontSize="10"/>
+                </StackPanel>
+                <StackPanel x:Name="PingTile" Grid.Column="2" Cursor="Hand" Background="Transparent" ToolTip="Clique para alternar servidor de ping (1.1.1.1 / 8.8.8.8)">
+                  <TextBlock Text="PING · JITTER" Foreground="#6C6C78" FontSize="9.5" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtPerfPing" Text="— ms" Foreground="#34D399" FontSize="15" FontWeight="Bold" Margin="0,1,0,0"/>
+                  <TextBlock x:Name="TxtPerfJitter" Text="1.1.1.1 · medindo" Foreground="#585864" FontSize="10" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <StackPanel Grid.Column="3" Margin="4,0,6,0">
+                  <TextBlock Text="FOCO / BOOST" Foreground="#6C6C78" FontSize="9.5" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="TxtPerfFocus" Text="Inativo" Foreground="#E4E4E9" FontSize="15" FontWeight="Bold" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock x:Name="TxtPerfTimerSub" Text="Timer: padrão" Foreground="#585864" FontSize="10"/>
+                </StackPanel>
+                <Border Grid.Column="4" Background="#08080A" BorderBrush="#1A1A20" BorderThickness="1" CornerRadius="8" Padding="4,3" Height="42">
+                  <Canvas x:Name="PerfSparkCanvas" ClipToBounds="True">
+                    <Polygon x:Name="PerfSparkArea">
+                      <Polygon.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                          <GradientStop Color="#3834D399" Offset="0"/>
+                          <GradientStop Color="#0034D399" Offset="1"/>
+                        </LinearGradientBrush>
+                      </Polygon.Fill>
+                    </Polygon>
+                    <Polyline x:Name="PerfSparkLine" Stroke="#34D399" StrokeThickness="1.6" StrokeLineJoin="Round"/>
+                  </Canvas>
+                </Border>
+              </Grid>
+            </Border>
+
+            <StackPanel Grid.Row="2" VerticalAlignment="Top">
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,7.5" Margin="0,0,0,6">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Manter PC acordado (sem suspender/hibernar)" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="Bloqueia suspensão e hibernação do Windows enquanto o desempenho estiver ativo" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="ChkPerfKeepAwake" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,7.5" Margin="0,0,0,6">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Auto-Boost em jogos e apps em foco" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="Eleva a prioridade da janela ativa automaticamente e restaura ao trocar ou sair" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="ChkPerfBoostForeground" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,7.5" Margin="0,0,0,6">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Bloquear notificações (Não Perturbe / Foco)" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="Silencia pop-ups e sons de notificação do Windows durante o Modo Desempenho" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="ChkPerfDnd" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,7.5" Margin="0,0,0,6">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Timer de alta precisão (1 ms)" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="Reduz jitter do agendador do Windows para frame-pacing e resposta mais rápidas" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="ChkPerfLowLatency" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,7.5" Margin="0,0,0,6">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Liberar RAM em standby ao ativar" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="Compacta working sets inativos em segundo plano para abrir memória livre na hora" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="ChkPerfTrimRam" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,8.5" Margin="0,0,0,6">
+                <StackPanel>
+                  <Grid Margin="0,0,0,6">
+                    <TextBlock Text="PARÂMETROS DE DESEMPENHO MÁXIMO" Foreground="#6C6C78" FontSize="9.8" FontWeight="SemiBold"/>
+                    <CheckBox x:Name="ChkPerfKeepDisplay" Content="Manter monitores ligados" IsChecked="False" Foreground="#8A8A96" FontSize="10.5" HorizontalAlignment="Right" Cursor="Hand"/>
+                  </Grid>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="1.25*"/>
+                      <ColumnDefinition Width="7"/>
+                      <ColumnDefinition Width="1.05*"/>
+                      <ColumnDefinition Width="7"/>
+                      <ColumnDefinition Width="0.95*"/>
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="CmbPerfProfile" Grid.Column="0" SelectedIndex="0" ToolTip="Perfil de clock e Turbo Boost da CPU">
+                      <ComboBoxItem Content="Turbo Máximo (100%)"/>
+                      <ComboBoxItem Content="Estável 99% (Sem Boost)"/>
+                      <ComboBoxItem Content="Ultra (Sem Core Parking)"/>
+                    </ComboBox>
+                    <ComboBox x:Name="CmbPerfPriority" Grid.Column="2" SelectedIndex="0" ToolTip="Prioridade aplicada ao app ou jogo em foco">
+                      <ComboBoxItem Content="Foco: Acima Normal"/>
+                      <ComboBoxItem Content="Foco: Alta"/>
+                    </ComboBox>
+                    <ComboBox x:Name="CmbPingHost" Grid.Column="4" SelectedIndex="0" ToolTip="Servidor monitorado para ping e jitter">
+                      <ComboBoxItem Content="Ping: 1.1.1.1"/>
+                      <ComboBoxItem Content="Ping: 8.8.8.8"/>
+                      <ComboBoxItem Content="Ping: Off"/>
+                    </ComboBox>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <TextBlock x:Name="TxtPerfStatus" Text="Pronto. Clique em Ativar desempenho para liberar potência máxima." Foreground="#7A7A86" FontSize="11" Margin="2,2,2,0" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+
+            <Grid Grid.Row="3" Margin="0,10,0,0">
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <Button x:Name="BtnPerfCloseHeavy" Content="Fechar pesados" Style="{StaticResource GhostPillBtn}" Padding="13,9" Margin="0,0,5,0" ToolTip="Encerra em 1 clique os apps de fundo configurados na sua lista"/>
+                <Button x:Name="BtnPerfEditHeavy" Content="⚙" Style="{StaticResource GhostPillBtn}" Padding="10,9" Margin="0,0,7,0" ToolTip="Configurar lista de apps pesados"/>
+                <Button x:Name="BtnPerfTrimNow" Content="Limpar RAM" Style="{StaticResource GhostPillBtn}" Padding="13,9" Margin="0,0,7,0"/>
+                <Button x:Name="BtnPerfGameMode" Content="Jogo: On" Style="{StaticResource GhostPillBtn}" Padding="12,9"/>
+              </StackPanel>
+              <Button x:Name="BtnTogglePerf" Content="Ativar desempenho →" Style="{StaticResource WhitePillBtn}" HorizontalAlignment="Right"/>
+            </Grid>
+          </Grid>
+
+          <!-- TAB 2: MODO DOWNLOAD. -->
+          <Grid x:Name="PageDownload" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/>
+              <RowDefinition Height="*"/>
+              <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Margin="0,0,0,10">
+              <TextBlock Text="Modo Download." Foreground="#FFFFFF" FontSize="28" FontWeight="Bold"/>
+              <TextBlock Text="Economize energia com monitores desligados, sem hibernar e com desligamento automático." Foreground="#848490" FontSize="12.5" Margin="0,3,0,0"/>
+            </StackPanel>
+
+            <Border Grid.Row="1" Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,8">
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*"/>
@@ -512,47 +675,57 @@
             </Border>
 
             <StackPanel Grid.Row="2" VerticalAlignment="Top">
-              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,7.5" Margin="0,0,0,6">
                 <Grid>
                   <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Apagar monitores automaticamente" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
-                    <TextBlock Text="Desliga todas as telas após 3s ao ativar o Modo Download" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
+                    <TextBlock Text="Impedir suspensão e hibernação" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="Mantém o PC acordado com PowerRequest nativo + plano sem hibernar (AC e bateria)" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
+                  </StackPanel>
+                  <CheckBox x:Name="ChkPreventHibernate" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+              </Border>
+
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,7.5" Margin="0,0,0,6">
+                <Grid>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Apagar monitores automaticamente" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="Desliga todas as telas após 3s ao ativar o Modo Download" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
                   </StackPanel>
                   <CheckBox x:Name="ChkAutoMonitorOff" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
               </Border>
 
-              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,7.5" Margin="0,0,0,6">
                 <Grid>
                   <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Desligar automático sem tráfego" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
-                    <TextBlock Text="Executa ação escolhida após rede ficar ociosa (aviso de 60s)" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
+                    <TextBlock Text="Desligar automático sem tráfego" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="Executa ação escolhida após rede ficar ociosa (aviso de 60s)" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
                   </StackPanel>
                   <CheckBox x:Name="ChkAutoIdle" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
               </Border>
 
-              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,7.5" Margin="0,0,0,6">
                 <Grid>
                   <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Aguardar disco (Steam / Epic)" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
-                    <TextBlock Text="Não desliga enquanto o SSD ainda estiver descompactando o jogo" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
+                    <TextBlock Text="Aguardar disco (Steam / Epic)" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="Não desliga enquanto o SSD ainda estiver descompactando o jogo" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
                   </StackPanel>
                   <CheckBox x:Name="ChkWaitDisk" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
               </Border>
 
-              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,7.5" Margin="0,0,0,6">
                 <Grid>
                   <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Silenciar áudio durante download" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
-                    <TextBlock Text="Corta notificações à noite e devolve o som ao encerrar o modo" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
+                    <TextBlock Text="Silenciar áudio durante download" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                    <TextBlock Text="Corta notificações à noite e devolve o som ao encerrar o modo" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
                   </StackPanel>
                   <CheckBox x:Name="ChkAutoMute" Style="{StaticResource PillToggle}" IsChecked="False" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
               </Border>
 
-              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
+              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,8.5" Margin="0,0,0,6">
                 <StackPanel>
                   <Grid Margin="0,0,0,7">
                     <TextBlock Text="PARÂMETROS DE ENERGIA E AUTOMAÇÃO" Foreground="#6C6C78" FontSize="9.8" FontWeight="SemiBold"/>
@@ -749,7 +922,7 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
-              <TextBox x:Name="TxtNetSearch" Style="{StaticResource NoirTextBox}" ToolTip="Filtrar por processo, IP ou porta"/>
+              <TextBox x:Name="TxtNetSearch" Style="{StaticResource NoirTextBox}" ToolTip="Filtrar por processo, domínio, IP ou porta"/>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
                 <Button x:Name="BtnOpenFirewall" Content="Firewall" Style="{StaticResource RowActionBtn}" Margin="0,0,5,0"/>
                 <Button x:Name="BtnRefreshNet" Content="↻ Atualizar" Style="{StaticResource RowActionBtn}"/>
@@ -759,10 +932,11 @@
             <Border Grid.Row="2" CornerRadius="12" BorderBrush="#1F1F26" BorderThickness="1" ClipToBounds="True" Margin="0,0,0,12">
               <DataGrid x:Name="GridNet" Style="{StaticResource NoirGrid}" BorderThickness="0">
                 <DataGrid.Columns>
-                  <DataGridTextColumn Header="PROCESSO" Binding="{Binding ProcessName}" Width="145"/>
-                  <DataGridTextColumn Header="PID" Binding="{Binding PID}" Width="58"/>
-                  <DataGridTextColumn Header="IP REMOTO" Binding="{Binding RemoteAddress}" Width="135"/>
-                  <DataGridTextColumn Header="PORTA" Binding="{Binding RemotePort}" Width="62"/>
+                  <DataGridTextColumn Header="PROCESSO" Binding="{Binding ProcessName}" Width="110"/>
+                  <DataGridTextColumn Header="PID" Binding="{Binding PID}" Width="56"/>
+                  <DataGridTextColumn Header="IP REMOTO" Binding="{Binding RemoteAddress}" Width="108"/>
+                  <DataGridTextColumn Header="PORTA" Binding="{Binding RemotePort}" Width="56"/>
+                  <DataGridTextColumn Header="DOMÍNIO / SERVIÇO" Binding="{Binding Domain}" Width="178"/>
                   <DataGridTextColumn Header="EXECUTÁVEL" Binding="{Binding Path}" Width="*"/>
                 </DataGrid.Columns>
               </DataGrid>
@@ -787,54 +961,75 @@
               <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <StackPanel Grid.Row="0" Margin="0,0,0,10">
               <TextBlock Text="Sistema." Foreground="#FFFFFF" FontSize="28" FontWeight="Bold"/>
               <TextBlock Text="Discos locais, visual animado e manutenção rápida sem programas pesados." Foreground="#848490" FontSize="12.5" Margin="0,3,0,0"/>
             </StackPanel>
 
-            <UniformGrid x:Name="DiskCardsPanel" Grid.Row="1" Columns="2" Margin="0,0,0,10"/>
+            <UniformGrid x:Name="DiskCardsPanel" Grid.Row="1" Columns="2" Margin="0,0,0,6"/>
 
-            <StackPanel Grid.Row="2" VerticalAlignment="Top">
-              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
-                <Grid>
-                  <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Animação do fundo (partículas)" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
-                    <TextBlock Text="Pontos luminosos suaves na GPU (pausa automaticamente ao minimizar)" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
-                  </StackPanel>
-                  <CheckBox x:Name="ChkAnimateBg" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                </Grid>
-              </Border>
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel VerticalAlignment="Top">
+                <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,8.5" Margin="0,0,0,7">
+                  <Grid>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Animação do fundo (partículas)" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                      <TextBlock Text="Pontos luminosos suaves na GPU (pausa automaticamente ao minimizar)" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
+                    </StackPanel>
+                    <CheckBox x:Name="ChkAnimateBg" Style="{StaticResource PillToggle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+                </Border>
 
-              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
-                <Grid>
-                  <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Limpar arquivos temporários" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
-                    <TextBlock Text="Remove arquivos temporários do usuário com segurança e libera espaço" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
-                  </StackPanel>
-                  <Button x:Name="BtnCleanTemp" Content="Limpar" Style="{StaticResource RowActionBtn}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                </Grid>
-              </Border>
+                <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,7">
+                  <StackPanel>
+                    <Grid Margin="0,0,0,6">
+                      <StackPanel>
+                        <TextBlock Text="Limpeza segura do sistema" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                        <TextBlock Text="Veja o espaço liberável antes de limpar — arquivos em uso são ignorados" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
+                      </StackPanel>
+                      <Border Background="#111116" BorderBrush="#242430" BorderThickness="1" CornerRadius="8" Padding="10,4" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtCleanTotalPreview" Text="Calculando…" Foreground="#34D399" FontSize="11" FontWeight="SemiBold"/>
+                      </Border>
+                    </Grid>
 
-              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10" Margin="0,0,0,8">
-                <Grid>
-                  <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Limpar cache DNS &amp; Reiniciar Explorer" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold"/>
-                    <TextBlock Text="Renova rotas de rede ou recarrega a barra de tarefas e menu de contexto" Foreground="#7A7A86" FontSize="11.5" Margin="0,2,0,0"/>
-                  </StackPanel>
-                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button x:Name="BtnFlushDns" Content="DNS" Style="{StaticResource RowActionBtn}" Margin="0,0,6,0"/>
-                    <Button x:Name="BtnRestartExp" Content="Explorer" Style="{StaticResource RowActionBtn}"/>
-                  </StackPanel>
-                </Grid>
-              </Border>
+                    <UniformGrid Columns="2" Margin="0,0,0,8">
+                      <CheckBox x:Name="ChkCleanTemp" Content="Temporários (…)" IsChecked="True" Foreground="#D4D4DC" FontSize="11.5" Margin="0,2.5,8,2.5" Cursor="Hand"/>
+                      <CheckBox x:Name="ChkCleanRecycle" Content="Lixeira (…)" IsChecked="True" Foreground="#D4D4DC" FontSize="11.5" Margin="0,2.5,0,2.5" Cursor="Hand"/>
+                      <CheckBox x:Name="ChkCleanShaders" Content="Shaders DirectX (…)" IsChecked="True" Foreground="#D4D4DC" FontSize="11.5" Margin="0,2.5,8,2.5" Cursor="Hand"/>
+                      <CheckBox x:Name="ChkCleanThumbs" Content="Miniaturas Explorer (…)" IsChecked="True" Foreground="#D4D4DC" FontSize="11.5" Margin="0,2.5,0,2.5" Cursor="Hand"/>
+                    </UniformGrid>
 
-              <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="15,10">
-                <StackPanel>
-                  <TextBlock Text="STATUS DA MANUTENÇÃO" Foreground="#6C6C78" FontSize="9.8" FontWeight="SemiBold"/>
-                  <TextBlock x:Name="TxtSysLog" Text="Pronto. Escolha uma ação acima ou abra os atalhos do Windows." Foreground="#A0A0AC" FontSize="11.5" Margin="0,3,0,0"/>
-                </StackPanel>
-              </Border>
-            </StackPanel>
+                    <Grid>
+                      <TextBlock Text="Inclui %TEMP%, Lixeira, D3DSCache / GPU DXCache e thumbcache" Foreground="#5E5E6A" FontSize="10.5" VerticalAlignment="Center"/>
+                      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="BtnScanClean" Content="↻ Calcular" Style="{StaticResource RowActionBtn}" Margin="0,0,6,0"/>
+                        <Button x:Name="BtnCleanSelected" Content="Limpar selecionados" Style="{StaticResource RowActionBtn}" Foreground="#FFFFFF" BorderBrush="#3E3E4E"/>
+                      </StackPanel>
+                    </Grid>
+                  </StackPanel>
+                </Border>
+
+                <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,8.5" Margin="0,0,0,7">
+                  <Grid>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Limpar cache DNS &amp; Reiniciar Explorer" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                      <TextBlock Text="Renova rotas de rede ou recarrega a barra de tarefas e menu de contexto" Foreground="#7A7A86" FontSize="11" Margin="0,1.5,0,0"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                      <Button x:Name="BtnFlushDns" Content="DNS" Style="{StaticResource RowActionBtn}" Margin="0,0,6,0"/>
+                      <Button x:Name="BtnRestartExp" Content="Explorer" Style="{StaticResource RowActionBtn}"/>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+
+                <Border Background="#EB0C0C0F" BorderBrush="#1F1F26" BorderThickness="1" CornerRadius="12" Padding="14,8.5">
+                  <StackPanel>
+                    <TextBlock Text="STATUS DA MANUTENÇÃO" Foreground="#6C6C78" FontSize="9.5" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="TxtSysLog" Text="Pronto. Escolha uma ação acima ou abra os atalhos do Windows." Foreground="#A0A0AC" FontSize="11.5" Margin="0,2,0,0"/>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </ScrollViewer>
 
             <Grid Grid.Row="3" Margin="0,12,0,0">
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">

@@ -1,4 +1,4 @@
-# Build WinCenter.exe — Zero-dependency native C# WPF compiler (built into Windows 10/11)
+﻿# Build WinCenter.exe — Zero-dependency native C# WPF compiler (built into Windows 10/11)
 $ErrorActionPreference = 'Stop'
 
 $root   = $PSScriptRoot
@@ -43,6 +43,7 @@ $args = @(
   "`"$root\src\AssemblyInfo.cs`"",
   "`"$root\src\NativeWin32.cs`"",
   "`"$root\src\SystemServices.cs`"",
+  "`"$root\src\HeavyAppsDialog.cs`"",
   "`"$root\src\MainWindow.cs`"",
   "`"$root\src\Program.cs`""
 )

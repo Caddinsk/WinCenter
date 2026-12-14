@@ -58,7 +58,7 @@
     <text x="66" y="21" text-anchor="middle" fill="#E4E4EC" font-family="'Segoe UI', sans-serif" font-size="13" font-weight="600">C# WPF Native</text>
 
     <rect x="144" y="0" width="142" height="32" rx="16" fill="#111117" stroke="#282834"/>
-    <text x="215" y="21" text-anchor="middle" fill="#00D4FF" font-family="'Segoe UI', sans-serif" font-size="13" font-weight="600">~342 KB Portable</text>
+    <text x="215" y="21" text-anchor="middle" fill="#00D4FF" font-family="'Segoe UI', sans-serif" font-size="13" font-weight="600">~408 KB Portable</text>
 
     <rect x="298" y="0" width="152" height="32" rx="16" fill="#111117" stroke="#282834"/>
     <text x="374" y="21" text-anchor="middle" fill="#E4E4EC" font-family="'Segoe UI', sans-serif" font-size="13" font-weight="600">Zero Dependencies</text>

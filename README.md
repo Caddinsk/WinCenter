@@ -23,17 +23,18 @@
 
 ## 🇧🇷 Português (PT-BR)
 
-**WinCenter** é um painel de controle minimalista, nativo em **C# WPF** (~342 KB, zero dependências) para Windows 10 e Windows 11 — criado para quem quer controle real sobre **energia, downloads noturnos, inicialização, processos e conexões de rede** sem programas pesados em segundo plano.
+**WinCenter** é um painel de controle minimalista, nativo em **C# WPF** (~408 KB, zero dependências) para Windows 10 e Windows 11 — criado para quem quer controle real sobre **desempenho máximo, downloads noturnos, inicialização, processos e conexões de rede** sem programas pesados em segundo plano.
 
 ### Principais Recursos
 
 | Módulo | O que faz |
 | :--- | :--- |
-| **⚡ Modo Download** | Cria/gerencia plano econômico (CPU `30%–80%`, Turbo Boost off, suspensão bloqueada), **apaga monitores**, **silencia o áudio** à noite e **desliga/suspende automaticamente ao ficar sem tráfego** — com **proteção de SSD** (espera a Steam/Epic terminar de descompactar) e aviso de 60s (`+10m` / `Cancelar`). |
+| **🔥 Modo Desempenho** | Plano dedicado de **Desempenho Máximo** (CPU `100%`, Turbo Boost, Core Parking/PCIe ASPM/USB Suspend off), **monitor de Ping & Jitter** em tempo real (`1.1.1.1`/`8.8.8.8`), **Modo Foco (fechar apps pesados em 1 clique com lista configurável)**, **Não Perturbe automático**, **Auto-Boost** na janela ativa, **timer 1 ms**, limpeza de RAM e anti-hibernação. |
+| **⚡ Modo Download** | Cria/gerencia plano econômico (CPU `30%–80%`, Turbo Boost off), **impede suspensão e hibernação** via `PowerCreateRequest` nativo do Windows + plano sem hibernar (AC e bateria), **apaga monitores**, **silencia o áudio** à noite e **desliga/suspende automaticamente ao ficar sem tráfego** — com **proteção de SSD** (espera a Steam/Epic terminar de descompactar) e aviso de 60s (`+10m` / `Cancelar`). |
 | **🚀 Inicialização** | Lista tudo que inicia com o Windows (**Registro Usuário/Sistema, Pastas Inicializar e Apps UWP**), verifica **assinatura digital**, copia **SHA-256** e ativa/desativa com reversão nativa (`StartupApproved`). |
 | **📊 Processos** | Monitor rápido de processos com busca, ordenação por RAM/CPU/A–Z, verificação de assinatura + SHA-256 e encerramento em 1 clique. |
-| **🌐 Rede & Auditoria** | Usa `GetExtendedTcpTable` nativo (`iphlpapi.dll`) para mostrar em milissegundos **todos os processos conectados à internet** (`IP Remoto:Porta`), permitindo auditar ou encerrar conexões na hora. |
-| **🧹 Sistema & Noir UI** | Fundo dot-matrix com **partículas animadas na GPU** (pausa automática ao minimizar para a bandeja), bandeja do sistema, saúde dos discos, limpeza de temporários, flush DNS e reinício do Explorer. |
+| **🌐 Rede & Auditoria** | Usa `GetExtendedTcpTable` nativo (`iphlpapi.dll`) com **resolução assíncrona de DNS reverso (IP → Domínio/Serviço)** para mostrar todos os processos conectados à internet, permitindo auditar ou encerrar conexões na hora. |
+| **🧹 Sistema & Limpeza** | Fundo dot-matrix com **partículas animadas na GPU**, saúde dos discos e **limpeza segura com pré-cálculo de espaço** (**Temporários, Lixeira, Shaders DirectX e Miniaturas do Explorer**), além de flush DNS e reinício do Explorer. |
 
 ### Como Usar
 1. Baixe **`WinCenter.exe`** na página de **[Releases](https://github.com/Caddinsk/WinCenter/releases/latest)**.
@@ -52,10 +53,11 @@ cd WinCenter
 
 ## 🇺🇸 English
 
-**WinCenter** is a lightweight, native **C# WPF** (~342 KB, zero dependencies) Windows 10/11 command center designed for **low-power overnight downloads, startup control, live process & TCP network auditing, and quick maintenance** — wrapped in a clean, pitch-black noir interface.
+**WinCenter** is a lightweight, native **C# WPF** (~408 KB, zero dependencies) Windows 10/11 command center designed for **max-performance gaming/focus mode, low-power overnight downloads, startup control, live process & TCP network auditing, and quick maintenance** — wrapped in a clean, pitch-black noir interface.
 
 ### Highlights
-- **Low-Power Download Mode:** Automatically applies a dedicated eco power plan (configurable `30%–80%` CPU cap, boost off, sleep prevented), turns off all monitors, optionally mutes audio, and **auto-shuts down / suspends when network traffic drops** — with **SSD decompression protection** (waits while Steam/Epic is extracting files) and a 60-second cancel/snooze grace window.
+- **Max Performance Mode:** Dedicated high-performance power plan (100% CPU, aggressive Turbo Boost, Core Parking / PCIe ASPM / USB Selective Suspend disabled), foreground game/app **Auto-Boost** (automatically restores priority on focus loss/exit), **1ms high-resolution timer**, instant **standby RAM trimmer**, Windows Game Mode toggle, and native keep-awake.
+- **Low-Power Download Mode (Anti-Hibernation):** Automatically applies a dedicated eco power plan (configurable `30%–80%` CPU cap, boost off), enforces **kernel-level anti-hibernation & anti-sleep** (`PowerCreateRequest` + AC/DC sleep/hybrid-sleep/hibernate timeouts disabled + periodic heartbeat), turns off all monitors, optionally mutes audio, and **auto-shuts down / suspends when network traffic drops** — with **SSD decompression protection** (waits while Steam/Epic is extracting files) and a 60-second cancel/snooze grace window.
 - **Startup Manager:** Inspect and toggle Registry (`HKCU`/`HKLM`), Startup folders, and UWP Store apps with digital signature & SHA-256 verification.
 - **Processes & Live Network Audit:** Native `iphlpapi.dll` (`GetExtendedTcpTable`) connection monitor showing every active external connection by process, plus instant signature & SHA-256 inspection.
 - **GPU-Accelerated Noir UI & Tray:** Animated dot-matrix background that automatically pauses when minimized to the System Tray for 0% idle overhead.

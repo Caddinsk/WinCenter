@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net.NetworkInformation;
 using System.Reflection;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -24,6 +26,7 @@ namespace WinCenter
         private readonly AppConfig _cfg;
         private readonly DispatcherTimer _timer;
         private WinForms.NotifyIcon _trayIcon;
+        private WinForms.ToolStripMenuItem _trayPerfItem;
         private WinForms.ToolStripMenuItem _trayToggleItem;
 
         // Animated background state
@@ -34,6 +37,20 @@ namespace WinCenter
         // Power & telemetry state
         private string _originalPlanGuid;
         private string _downloadPlanGuid;
+        private string _maxPerfPlanGuid;
+        private bool _perfModeActive;
+        private DateTime _perfStartTime;
+        private readonly Dictionary<int, ProcessPriorityClass> _boostedPids = new Dictionary<int, ProcessPriorityClass>();
+        private int _currentBoostedPid;
+        private string _currentBoostedName = "";
+        private readonly Queue<double> _cpuHistory = new Queue<double>();
+        private static readonly HashSet<string> BoostExcludedProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Idle", "System", "Registry", "smss", "csrss", "wininit", "services", "lsass", "svchost",
+            "dwm", "explorer", "SearchHost", "SearchApp", "StartMenuExperienceHost", "ShellExperienceHost",
+            "TextInputHost", "ApplicationFrameHost", "Taskmgr", "WinCenter", "audiodg", "conhost"
+        };
+
         private bool _downloadModeActive;
         private DateTime _modeStartTime;
         private long _lastRxBytes;
@@ -60,6 +77,14 @@ namespace WinCenter
         private List<ProcessItemModel> _procAll = new List<ProcessItemModel>();
         private string _procSort = "RAM";
         private List<NetworkItemModel> _netAll = new List<NetworkItemModel>();
+        private int _netLoadGen;
+
+        // Ping / Jitter, Heavy Apps & Safe Cleanup state
+        private readonly Queue<int> _pingHistory = new Queue<int>();
+        private volatile bool _pingInFlight;
+        private volatile bool _closingHeavy;
+        private CleanupPreviewModel _cleanPreview;
+        private volatile bool _cleanScanInFlight;
 
         // Brushes
         private static readonly SolidColorBrush BWhite     = new SolidColorBrush(Color.FromRgb(255, 255, 255));
@@ -67,6 +92,8 @@ namespace WinCenter
         private static readonly SolidColorBrush BMuted     = new SolidColorBrush(Color.FromRgb(132, 132, 144));
         private static readonly SolidColorBrush BDim       = new SolidColorBrush(Color.FromRgb(108, 108, 120));
         private static readonly SolidColorBrush BCyan      = new SolidColorBrush(Color.FromRgb(0, 212, 255));
+        private static readonly SolidColorBrush BEmerald   = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+        private static readonly SolidColorBrush BAmber     = new SolidColorBrush(Color.FromRgb(251, 191, 36));
         private static readonly SolidColorBrush BCoral     = new SolidColorBrush(Color.FromRgb(251, 113, 133));
         private static readonly SolidColorBrush BNavBgOn   = new SolidColorBrush(Color.FromRgb(20, 20, 26));
         private static readonly SolidColorBrush BNavBdOn   = new SolidColorBrush(Color.FromRgb(38, 38, 48));
@@ -83,7 +110,13 @@ namespace WinCenter
             }
 
             _cfg = SystemServices.LoadConfig();
-            for (int i = 0; i < 60; i++) _speedHistory.Enqueue(0.0);
+            // Crash-safe recovery: if previous session ended unexpectedly with DND enabled, restore notifications
+            if (_cfg.DndActiveByApp) SystemServices.RestoreDoNotDisturb(_cfg);
+            for (int i = 0; i < 60; i++)
+            {
+                _speedHistory.Enqueue(0.0);
+                _cpuHistory.Enqueue(0.0);
+            }
 
             // Init performance counters safely
             try { _cpuCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total"); _cpuCounter.NextValue(); } catch { }
@@ -92,14 +125,18 @@ namespace WinCenter
 
             // Portable power plan detection
             _downloadPlanGuid = SystemServices.EnsureDownloadPowerPlan(GetCpuCapFromIndex(_cfg.CpuCapIndex));
+            _maxPerfPlanGuid  = SystemServices.EnsureMaxPerfPowerPlan(_cfg.PerfProfileIndex);
             string currentPlan = SystemServices.GetActivePowerPlanGuid();
             if (!string.IsNullOrEmpty(_cfg.OriginalPlanGuid) &&
                 _cfg.OriginalPlanGuid != _downloadPlanGuid &&
+                _cfg.OriginalPlanGuid != _maxPerfPlanGuid &&
                 _cfg.OriginalPlanGuid != SystemServices.GUID_POWER_SAVER)
             {
                 _originalPlanGuid = _cfg.OriginalPlanGuid;
             }
-            else if (currentPlan != _downloadPlanGuid && currentPlan != SystemServices.GUID_POWER_SAVER)
+            else if (currentPlan != _downloadPlanGuid &&
+                     currentPlan != _maxPerfPlanGuid &&
+                     currentPlan != SystemServices.GUID_POWER_SAVER)
             {
                 _originalPlanGuid = currentPlan;
                 _cfg.OriginalPlanGuid = currentPlan;
@@ -121,7 +158,14 @@ namespace WinCenter
 
             UpdatePlanUI();
             UpdateMuteUI();
-            ShowTab("Download");
+            UpdateGameModeUI();
+            UpdateHeavyAppsBadge();
+            double initFreeRam = Math.Max(0, _totalRamGB - _usedRamGB);
+            F<TextBlock>("HdrTelemetry").Text = string.Format("CPU 0%  ·  RAM {0:N1} / {1:N1} GB  ·  ↓ 0,0 MB/s", _usedRamGB, _totalRamGB);
+            F<TextBlock>("TxtPerfRam").Text = string.Format("{0:N1} / {1:N0} GB", _usedRamGB, _totalRamGB);
+            F<TextBlock>("TxtPerfRamSub").Text = string.Format("Livre: {0:N1} GB", initFreeRam);
+            ShowTab("Performance");
+            TriggerPingSampleAsync();
 
             _timer = new DispatcherTimer();
             _timer.Interval = TimeSpan.FromSeconds(1);
@@ -178,12 +222,22 @@ namespace WinCenter
                             var openItem = new WinForms.ToolStripMenuItem("Abrir WinCenter");
                             openItem.Click += delegate { RestoreFromTray(); };
 
+                            _trayPerfItem = new WinForms.ToolStripMenuItem("Ativar Modo Desempenho");
+                            _trayPerfItem.Click += delegate
+                            {
+                                _win.Dispatcher.Invoke(new Action(delegate
+                                {
+                                    if (_perfModeActive) DisablePerformanceMode("Encerrado pela bandeja", true);
+                                    else EnablePerformanceMode();
+                                }));
+                            };
+
                             _trayToggleItem = new WinForms.ToolStripMenuItem("Ativar Modo Download");
                             _trayToggleItem.Click += delegate
                             {
                                 _win.Dispatcher.Invoke(new Action(delegate
                                 {
-                                    if (_downloadModeActive) DisableDownloadMode("Encerrado pela bandeja");
+                                    if (_downloadModeActive) DisableDownloadMode("Encerrado pela bandeja", true);
                                     else EnableDownloadMode();
                                 }));
                             };
@@ -199,13 +253,15 @@ namespace WinCenter
                             {
                                 _win.Dispatcher.Invoke(new Action(delegate
                                 {
-                                    if (_downloadModeActive) DisableDownloadMode("Fechado pela bandeja");
+                                    if (_perfModeActive) DisablePerformanceMode("Fechado pela bandeja", true);
+                                    if (_downloadModeActive) DisableDownloadMode("Fechado pela bandeja", true);
                                     _win.Close();
                                 }));
                             };
 
                             menu.Items.Add(openItem);
                             menu.Items.Add(new WinForms.ToolStripSeparator());
+                            menu.Items.Add(_trayPerfItem);
                             menu.Items.Add(_trayToggleItem);
                             menu.Items.Add(monItem);
                             menu.Items.Add(new WinForms.ToolStripSeparator());
@@ -244,10 +300,10 @@ namespace WinCenter
 
             var rnd = new Random(4207);
             // 54 grid-snapped twinkling micro-pixels across the 924x600 workspace
-            for (int i = 0; i < 54; i++)
+            for (int i = 0; i < 58; i++)
             {
                 double x = rnd.Next(1, 21) * 44 + 10;
-                double y = rnd.Next(0, 14) * 44 + 10;
+                double y = rnd.Next(0, 15) * 44 + 10;
                 if (rnd.Next(2) == 0) { x += 22; y += 18; }
 
                 bool isCyan = (i % 5 == 0);
@@ -329,12 +385,25 @@ namespace WinCenter
 
         private void ApplyLoadedConfigToUI()
         {
-            F<CheckBox>("ChkAutoMonitorOff").IsChecked = _cfg.AutoMonitorOff;
-            F<CheckBox>("ChkAutoIdle").IsChecked       = _cfg.AutoIdle;
-            F<CheckBox>("ChkWaitDisk").IsChecked       = _cfg.WaitDisk;
-            F<CheckBox>("ChkAutoMute").IsChecked       = _cfg.AutoMute;
-            F<CheckBox>("ChkRequireStart").IsChecked   = _cfg.RequireStart;
-            F<CheckBox>("ChkAnimateBg").IsChecked      = _cfg.AnimateBg;
+            F<CheckBox>("ChkPreventHibernate").IsChecked     = _cfg.PreventHibernate;
+            F<CheckBox>("ChkAutoMonitorOff").IsChecked       = _cfg.AutoMonitorOff;
+            F<CheckBox>("ChkAutoIdle").IsChecked             = _cfg.AutoIdle;
+            F<CheckBox>("ChkWaitDisk").IsChecked             = _cfg.WaitDisk;
+            F<CheckBox>("ChkAutoMute").IsChecked             = _cfg.AutoMute;
+            F<CheckBox>("ChkRequireStart").IsChecked         = _cfg.RequireStart;
+            F<CheckBox>("ChkAnimateBg").IsChecked            = _cfg.AnimateBg;
+
+            F<CheckBox>("ChkPerfKeepAwake").IsChecked        = _cfg.PerfKeepAwake;
+            F<CheckBox>("ChkPerfKeepDisplay").IsChecked      = _cfg.PerfKeepDisplay;
+            F<CheckBox>("ChkPerfTrimRam").IsChecked          = _cfg.PerfTrimRam;
+            F<CheckBox>("ChkPerfBoostForeground").IsChecked  = _cfg.PerfBoostForeground;
+            F<CheckBox>("ChkPerfLowLatency").IsChecked       = _cfg.PerfLowLatency;
+            F<CheckBox>("ChkPerfDnd").IsChecked              = _cfg.PerfDnd;
+
+            F<CheckBox>("ChkCleanTemp").IsChecked            = _cfg.CleanTemp;
+            F<CheckBox>("ChkCleanRecycle").IsChecked         = _cfg.CleanRecycle;
+            F<CheckBox>("ChkCleanShaders").IsChecked         = _cfg.CleanShaders;
+            F<CheckBox>("ChkCleanThumbs").IsChecked          = _cfg.CleanThumbs;
 
             var cmbEnd = F<ComboBox>("CmbEndAction");
             if (_cfg.EndActionIndex >= 0 && _cfg.EndActionIndex < cmbEnd.Items.Count) cmbEnd.SelectedIndex = _cfg.EndActionIndex;
@@ -345,32 +414,80 @@ namespace WinCenter
             var cmbCpu = F<ComboBox>("CmbCpuCap");
             if (_cfg.CpuCapIndex >= 0 && _cfg.CpuCapIndex < cmbCpu.Items.Count) cmbCpu.SelectedIndex = _cfg.CpuCapIndex;
 
+            var cmbPerfProf = F<ComboBox>("CmbPerfProfile");
+            if (_cfg.PerfProfileIndex >= 0 && _cfg.PerfProfileIndex < cmbPerfProf.Items.Count) cmbPerfProf.SelectedIndex = _cfg.PerfProfileIndex;
+            var cmbPerfPrio = F<ComboBox>("CmbPerfPriority");
+            if (_cfg.PerfPriorityIndex >= 0 && _cfg.PerfPriorityIndex < cmbPerfPrio.Items.Count) cmbPerfPrio.SelectedIndex = _cfg.PerfPriorityIndex;
+            var cmbPing = F<ComboBox>("CmbPingHost");
+            if (_cfg.PingHostIndex >= 0 && _cfg.PingHostIndex < cmbPing.Items.Count) cmbPing.SelectedIndex = _cfg.PingHostIndex;
+
             if (!string.IsNullOrEmpty(_cfg.LastSessionText))
                 F<TextBlock>("TxtAutoStatus").Text = _cfg.LastSessionText;
+            if (!string.IsNullOrEmpty(_cfg.LastPerfSessionText))
+                F<TextBlock>("TxtPerfStatus").Text = _cfg.LastPerfSessionText;
         }
 
         private void SaveCurrentConfig()
         {
-            _cfg.AutoMonitorOff = F<CheckBox>("ChkAutoMonitorOff").IsChecked == true;
-            _cfg.AutoIdle       = F<CheckBox>("ChkAutoIdle").IsChecked == true;
-            _cfg.WaitDisk       = F<CheckBox>("ChkWaitDisk").IsChecked == true;
-            _cfg.AutoMute       = F<CheckBox>("ChkAutoMute").IsChecked == true;
-            _cfg.RequireStart   = F<CheckBox>("ChkRequireStart").IsChecked == true;
-            _cfg.AnimateBg      = F<CheckBox>("ChkAnimateBg").IsChecked == true;
-            _cfg.EndActionIndex = F<ComboBox>("CmbEndAction").SelectedIndex;
-            _cfg.IdleMinIndex   = F<ComboBox>("CmbIdleMinutes").SelectedIndex;
-            _cfg.ThresholdIndex = F<ComboBox>("CmbThreshold").SelectedIndex;
-            _cfg.CpuCapIndex    = F<ComboBox>("CmbCpuCap").SelectedIndex;
+            _cfg.PreventHibernate    = F<CheckBox>("ChkPreventHibernate").IsChecked == true;
+            _cfg.AutoMonitorOff      = F<CheckBox>("ChkAutoMonitorOff").IsChecked == true;
+            _cfg.AutoIdle            = F<CheckBox>("ChkAutoIdle").IsChecked == true;
+            _cfg.WaitDisk            = F<CheckBox>("ChkWaitDisk").IsChecked == true;
+            _cfg.AutoMute            = F<CheckBox>("ChkAutoMute").IsChecked == true;
+            _cfg.RequireStart        = F<CheckBox>("ChkRequireStart").IsChecked == true;
+            _cfg.AnimateBg           = F<CheckBox>("ChkAnimateBg").IsChecked == true;
+            _cfg.EndActionIndex      = F<ComboBox>("CmbEndAction").SelectedIndex;
+            _cfg.IdleMinIndex        = F<ComboBox>("CmbIdleMinutes").SelectedIndex;
+            _cfg.ThresholdIndex      = F<ComboBox>("CmbThreshold").SelectedIndex;
+            _cfg.CpuCapIndex         = F<ComboBox>("CmbCpuCap").SelectedIndex;
+            _cfg.PerfKeepAwake       = F<CheckBox>("ChkPerfKeepAwake").IsChecked == true;
+            _cfg.PerfKeepDisplay     = F<CheckBox>("ChkPerfKeepDisplay").IsChecked == true;
+            _cfg.PerfTrimRam         = F<CheckBox>("ChkPerfTrimRam").IsChecked == true;
+            _cfg.PerfBoostForeground = F<CheckBox>("ChkPerfBoostForeground").IsChecked == true;
+            _cfg.PerfLowLatency      = F<CheckBox>("ChkPerfLowLatency").IsChecked == true;
+            _cfg.PerfDnd             = F<CheckBox>("ChkPerfDnd").IsChecked == true;
+            _cfg.PerfProfileIndex    = F<ComboBox>("CmbPerfProfile").SelectedIndex;
+            _cfg.PerfPriorityIndex   = F<ComboBox>("CmbPerfPriority").SelectedIndex;
+            _cfg.PingHostIndex       = F<ComboBox>("CmbPingHost").SelectedIndex;
+            _cfg.CleanTemp           = F<CheckBox>("ChkCleanTemp").IsChecked == true;
+            _cfg.CleanRecycle        = F<CheckBox>("ChkCleanRecycle").IsChecked == true;
+            _cfg.CleanShaders        = F<CheckBox>("ChkCleanShaders").IsChecked == true;
+            _cfg.CleanThumbs         = F<CheckBox>("ChkCleanThumbs").IsChecked == true;
             SystemServices.SaveConfig(_cfg);
         }
 
         private void UpdatePlanUI()
         {
             string cur = SystemServices.GetActivePowerPlanGuid();
-            string name = SystemServices.GetPlanDisplayName(cur, _downloadPlanGuid, GetSelectedCpuCap());
+            string name = SystemServices.GetPlanDisplayName(cur, _downloadPlanGuid, GetSelectedCpuCap(), _maxPerfPlanGuid);
             F<Button>("BtnCyclePlan").Content = "Plano: " + name;
-            if (!_downloadModeActive)
+            var perfPlanBtn = F<Button>("BtnPerfCyclePlan");
+            if (perfPlanBtn != null) perfPlanBtn.Content = "Plano: " + name;
+            if (!_downloadModeActive && !_perfModeActive)
                 F<TextBlock>("SideSubInfo").Text = name + " · 00:00:00";
+        }
+
+        private void CyclePowerPlan()
+        {
+            string cur = SystemServices.GetActivePowerPlanGuid();
+            if (cur == _originalPlanGuid)
+            {
+                SystemServices.ConfigureMaxPerfPowerPlan(_maxPerfPlanGuid, F<ComboBox>("CmbPerfProfile").SelectedIndex, F<CheckBox>("ChkPerfKeepAwake").IsChecked == true);
+                SystemServices.SetPowerPlan(_maxPerfPlanGuid);
+            }
+            else if (cur == _maxPerfPlanGuid)
+            {
+                if (_perfModeActive) DisablePerformanceMode("Alternado p/ Econômico", false);
+                SystemServices.SetDownloadCpuCap(_downloadPlanGuid, GetSelectedCpuCap());
+                SystemServices.SetPowerPlan(_downloadPlanGuid);
+            }
+            else
+            {
+                if (_downloadModeActive) DisableDownloadMode("Alternado p/ Normal", true);
+                else if (_perfModeActive) DisablePerformanceMode("Alternado p/ Normal", true);
+                else SystemServices.SetPowerPlan(_originalPlanGuid);
+            }
+            UpdatePlanUI();
         }
 
         private void UpdateMuteUI()
@@ -378,15 +495,131 @@ namespace WinCenter
             F<Button>("BtnMuteQuick").Content = NativeWin32.GetMute() ? "Som: Mudo" : "Som: On";
         }
 
+        private void UpdateGameModeUI()
+        {
+            var btn = F<Button>("BtnPerfGameMode");
+            if (btn != null)
+                btn.Content = SystemServices.GetGameModeEnabled() ? "Jogo: On" : "Jogo: Off";
+        }
+
+        private void UpdateHeavyAppsBadge()
+        {
+            var btn = F<Button>("BtnPerfCloseHeavy");
+            if (btn == null || _closingHeavy) return;
+            var apps = SystemServices.ParseHeavyAppsList(_cfg.HeavyAppsList);
+            int running = SystemServices.CountRunningHeavyApps(apps);
+            btn.Content = running > 0 ? string.Format("Fechar pesados ({0})", running) : "Fechar pesados";
+        }
+
+        private string GetSelectedPingHost()
+        {
+            var cmb = F<ComboBox>("CmbPingHost");
+            int idx = cmb != null ? cmb.SelectedIndex : 0;
+            if (idx == 1) return "8.8.8.8";
+            if (idx == 2) return null;
+            return "1.1.1.1";
+        }
+
+        private void ResetPingUI()
+        {
+            _pingHistory.Clear();
+            string host = GetSelectedPingHost();
+            var tPing = F<TextBlock>("TxtPerfPing");
+            var tJit  = F<TextBlock>("TxtPerfJitter");
+            if (tPing == null || tJit == null) return;
+            if (host == null)
+            {
+                tPing.Text = "Off";
+                tPing.Foreground = BMuted;
+                tJit.Text = "Monitor pausado";
+            }
+            else
+            {
+                tPing.Text = "— ms";
+                tPing.Foreground = BEmerald;
+                tJit.Text = host + " · medindo";
+            }
+        }
+
+        private void TriggerPingSampleAsync()
+        {
+            if (_pingInFlight) return;
+            string host = GetSelectedPingHost();
+            if (string.IsNullOrEmpty(host)) return;
+
+            _pingInFlight = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int rtt = -1;
+                try
+                {
+                    using (var ping = new Ping())
+                    {
+                        var reply = ping.Send(host, 900);
+                        if (reply != null && reply.Status == IPStatus.Success)
+                            rtt = (int)reply.RoundtripTime;
+                    }
+                }
+                catch { rtt = -1; }
+                finally { _pingInFlight = false; }
+
+                try
+                {
+                    _win.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (GetSelectedPingHost() != host) return;
+                        _pingHistory.Enqueue(rtt);
+                        while (_pingHistory.Count > 10) _pingHistory.Dequeue();
+
+                        int[] arr = _pingHistory.ToArray();
+                        int loss = 0;
+                        int jitterSum = 0;
+                        int jitterPairs = 0;
+                        int prevOk = -1;
+                        for (int i = 0; i < arr.Length; i++)
+                        {
+                            if (arr[i] < 0) { loss++; continue; }
+                            if (prevOk >= 0) { jitterSum += Math.Abs(arr[i] - prevOk); jitterPairs++; }
+                            prevOk = arr[i];
+                        }
+                        int jitter = jitterPairs > 0 ? (int)Math.Round(jitterSum / (double)jitterPairs) : 0;
+                        int lossPct = arr.Length > 0 ? (int)Math.Round((loss * 100.0) / arr.Length) : 0;
+
+                        var tPing = F<TextBlock>("TxtPerfPing");
+                        var tJit  = F<TextBlock>("TxtPerfJitter");
+                        if (tPing == null || tJit == null) return;
+
+                        if (rtt < 0)
+                        {
+                            tPing.Text = "Perda";
+                            tPing.Foreground = BCoral;
+                        }
+                        else
+                        {
+                            tPing.Text = rtt + " ms";
+                            tPing.Foreground = rtt <= 35 ? BEmerald : (rtt <= 80 ? BAmber : BCoral);
+                        }
+
+                        if (lossPct > 0)
+                            tJit.Text = string.Format("Jitter {0} ms · {1}% perda", jitter, lossPct);
+                        else
+                            tJit.Text = string.Format("Jitter {0} ms · {1}", jitter, host);
+                    }));
+                }
+                catch { }
+            });
+        }
+
         private void ShowTab(string tab)
         {
             var map = new Dictionary<string, object[]>
             {
-                { "Download",  new object[] { F<Grid>("PageDownload"),  F<Button>("NavDownload"),  F<Ellipse>("DotDownload") } },
-                { "Startup",   new object[] { F<Grid>("PageStartup"),   F<Button>("NavStartup"),   F<Ellipse>("DotStartup") } },
-                { "Processes", new object[] { F<Grid>("PageProcesses"), F<Button>("NavProcesses"), F<Ellipse>("DotProcesses") } },
-                { "Network",   new object[] { F<Grid>("PageNetwork"),   F<Button>("NavNetwork"),   F<Ellipse>("DotNetwork") } },
-                { "System",    new object[] { F<Grid>("PageSystem"),    F<Button>("NavSystem"),    F<Ellipse>("DotSystem") } }
+                { "Performance", new object[] { F<Grid>("PagePerformance"), F<Button>("NavPerformance"), F<Ellipse>("DotPerformance") } },
+                { "Download",    new object[] { F<Grid>("PageDownload"),    F<Button>("NavDownload"),    F<Ellipse>("DotDownload") } },
+                { "Startup",     new object[] { F<Grid>("PageStartup"),     F<Button>("NavStartup"),     F<Ellipse>("DotStartup") } },
+                { "Processes",   new object[] { F<Grid>("PageProcesses"),   F<Button>("NavProcesses"),   F<Ellipse>("DotProcesses") } },
+                { "Network",     new object[] { F<Grid>("PageNetwork"),     F<Button>("NavNetwork"),     F<Ellipse>("DotNetwork") } },
+                { "System",      new object[] { F<Grid>("PageSystem"),      F<Button>("NavSystem"),      F<Ellipse>("DotSystem") } }
             };
 
             foreach (var kv in map)
@@ -400,10 +633,223 @@ namespace WinCenter
                 btn.Foreground  = on ? BWhite   : BMuted;
             }
 
+            if (tab == "Performance") { UpdateHeavyAppsBadge(); TriggerPingSampleAsync(); }
             if (tab == "Startup"   && _startupAll.Count == 0) LoadStartup();
             if (tab == "Processes" && _procAll.Count == 0)    LoadProcesses();
             if (tab == "Network"   && _netAll.Count == 0)     LoadNetwork();
-            if (tab == "System"    && F<UniformGrid>("DiskCardsPanel").Children.Count == 0) LoadDisks();
+            if (tab == "System")
+            {
+                if (F<UniformGrid>("DiskCardsPanel").Children.Count == 0) LoadDisks();
+                if (_cleanPreview == null) ScanCleanupAsync();
+            }
+        }
+
+        // =====================================================================
+        // MAX PERFORMANCE MODE ACTIONS
+        // =====================================================================
+        private ProcessPriorityClass GetSelectedBoostPriority()
+        {
+            var cmb = F<ComboBox>("CmbPerfPriority");
+            return (cmb != null && cmb.SelectedIndex == 1) ? ProcessPriorityClass.High : ProcessPriorityClass.AboveNormal;
+        }
+
+        private string GetPerfProfileLabel(int idx)
+        {
+            if (idx == 1) return "Estável 99%";
+            if (idx == 2) return "Ultra 100%";
+            return "Turbo 100%";
+        }
+
+        private void EnablePerformanceMode()
+        {
+            SaveCurrentConfig();
+            if (_downloadModeActive)
+                DisableDownloadMode("Trocado p/ Desempenho", false);
+
+            int profIdx = F<ComboBox>("CmbPerfProfile").SelectedIndex;
+            bool keepAwake = F<CheckBox>("ChkPerfKeepAwake").IsChecked == true;
+            bool keepDisplay = F<CheckBox>("ChkPerfKeepDisplay").IsChecked == true;
+            bool lowLat = F<CheckBox>("ChkPerfLowLatency").IsChecked == true;
+            bool trimRam = F<CheckBox>("ChkPerfTrimRam").IsChecked == true;
+            bool dndOn = F<CheckBox>("ChkPerfDnd").IsChecked == true;
+
+            _perfModeActive = true;
+            _perfStartTime = DateTime.Now;
+            _currentBoostedPid = 0;
+            _currentBoostedName = "";
+
+            SystemServices.ConfigureMaxPerfPowerPlan(_maxPerfPlanGuid, profIdx, keepAwake);
+            SystemServices.SetPowerPlan(_maxPerfPlanGuid);
+
+            if (keepAwake)
+                NativeWin32.AcquireKeepAwake("WinCenter: Modo Desempenho Maximo", keepDisplay);
+            else
+                NativeWin32.ReleaseKeepAwake();
+
+            NativeWin32.SetHighResolutionTimer(lowLat);
+
+            if (dndOn)
+                SystemServices.EnableDoNotDisturb(_cfg);
+            else
+                SystemServices.RestoreDoNotDisturb(_cfg);
+
+            string trimInfo = "";
+            if (trimRam)
+            {
+                int count;
+                double freedMB = NativeWin32.TrimWorkingSets(out count);
+                NativeWin32.GetMemoryGB(out _usedRamGB, out _totalRamGB);
+                if (freedMB > 0)
+                    trimInfo = string.Format(" · {0:N0} MB RAM liberados", freedMB);
+            }
+
+            F<Ellipse>("SideDot").Fill = BEmerald;
+            F<TextBlock>("SideModeLabel").Text = "Desempenho Máx";
+            F<TextBlock>("SideModeLabel").Foreground = BWhite;
+
+            var btn = F<Button>("BtnTogglePerf");
+            btn.Content = "Encerrar desempenho →";
+            btn.Background = BEmerald;
+            btn.Foreground = BBlack;
+
+            if (_trayIcon != null) _trayIcon.Text = "WinCenter — Modo Desempenho Máximo";
+            if (_trayPerfItem != null) _trayPerfItem.Text = "Encerrar Modo Desempenho";
+
+            F<TextBlock>("TxtPerfCpuSub").Text = GetPerfProfileLabel(profIdx);
+            F<TextBlock>("TxtPerfTimerSub").Text = NativeWin32.IsHighResTimerActive ? "Timer: 1,0 ms" : "Timer: padrão";
+            F<TextBlock>("TxtPerfFocus").Text = (F<CheckBox>("ChkPerfBoostForeground").IsChecked == true) ? "Monitorando…" : "Auto-Boost off";
+
+            UpdatePlanUI();
+            var st = F<TextBlock>("TxtPerfStatus");
+            st.Text = string.Format("Desempenho máximo ativo ({0}){1}{2}{3}.",
+                GetPerfProfileLabel(profIdx),
+                dndOn ? " · Não Perturbe" : "",
+                keepAwake ? " · Anti-hibernação" : "",
+                trimInfo);
+            st.Foreground = BEmerald;
+        }
+
+        private void DisablePerformanceMode(string reason, bool restoreOriginalPlan)
+        {
+            if (_perfModeActive)
+            {
+                TimeSpan el = DateTime.Now - _perfStartTime;
+                if (el.TotalSeconds >= 10)
+                {
+                    _cfg.LastPerfSessionText = string.Format("Última sessão ({0}): {1:00}:{2:00}:{3:00} · {4}",
+                        DateTime.Now.ToString("dd/MM HH:mm"), (int)el.TotalHours, el.Minutes, el.Seconds, reason);
+                    SystemServices.SaveConfig(_cfg);
+                }
+            }
+
+            _perfModeActive = false;
+            RestoreAllBoostedPriorities();
+            NativeWin32.SetHighResolutionTimer(false);
+            SystemServices.RestoreDoNotDisturb(_cfg);
+            if (!_downloadModeActive)
+                NativeWin32.ReleaseKeepAwake();
+
+            if (restoreOriginalPlan)
+                SystemServices.SetPowerPlan(_originalPlanGuid);
+
+            var btn = F<Button>("BtnTogglePerf");
+            btn.Content = "Ativar desempenho →";
+            btn.Background = BWhite;
+            btn.Foreground = BBlack;
+
+            if (_trayPerfItem != null) _trayPerfItem.Text = "Ativar Modo Desempenho";
+
+            if (!_downloadModeActive)
+            {
+                F<Ellipse>("SideDot").Fill = BDim;
+                F<TextBlock>("SideModeLabel").Text = "Modo Normal";
+                if (_trayIcon != null) _trayIcon.Text = "WinCenter — Modo Normal";
+            }
+
+            F<TextBlock>("TxtPerfCpuSub").Text = "Normal";
+            F<TextBlock>("TxtPerfFocus").Text = "Inativo";
+            F<TextBlock>("TxtPerfTimerSub").Text = "Timer: padrão";
+
+            UpdatePlanUI();
+            var st = F<TextBlock>("TxtPerfStatus");
+            st.Text = restoreOriginalPlan ? "Plano original e prioridades restaurados." : "Modo Desempenho pausado.";
+            st.Foreground = BMuted;
+        }
+
+        private void RestoreSingleBoostedPid(int pid)
+        {
+            ProcessPriorityClass orig;
+            if (!_boostedPids.TryGetValue(pid, out orig)) return;
+            try
+            {
+                using (var p = Process.GetProcessById(pid))
+                {
+                    if (!p.HasExited) p.PriorityClass = orig;
+                }
+            }
+            catch { }
+            _boostedPids.Remove(pid);
+        }
+
+        private void RestoreAllBoostedPriorities()
+        {
+            var pids = new List<int>(_boostedPids.Keys);
+            foreach (int pid in pids) RestoreSingleBoostedPid(pid);
+            _boostedPids.Clear();
+            _currentBoostedPid = 0;
+            _currentBoostedName = "";
+        }
+
+        private void UpdateForegroundBoost()
+        {
+            if (!_perfModeActive) return;
+            if (F<CheckBox>("ChkPerfBoostForeground").IsChecked != true)
+            {
+                if (_boostedPids.Count > 0) RestoreAllBoostedPriorities();
+                return;
+            }
+
+            int fgPid = NativeWin32.GetForegroundProcessId();
+            if (fgPid <= 4) return;
+            if (fgPid == _currentBoostedPid) return;
+
+            // Restore previously boosted foreground app when focus leaves it
+            if (_currentBoostedPid > 0)
+            {
+                RestoreSingleBoostedPid(_currentBoostedPid);
+                _currentBoostedPid = 0;
+                _currentBoostedName = "";
+            }
+
+            try
+            {
+                using (var proc = Process.GetProcessById(fgPid))
+                {
+                    if (proc.HasExited) return;
+                    string name = proc.ProcessName;
+                    if (BoostExcludedProcs.Contains(name))
+                    {
+                        _currentBoostedName = "";
+                        return;
+                    }
+
+                    ProcessPriorityClass target = GetSelectedBoostPriority();
+                    ProcessPriorityClass cur = proc.PriorityClass;
+                    if (!_boostedPids.ContainsKey(fgPid))
+                        _boostedPids[fgPid] = cur;
+
+                    if (cur != ProcessPriorityClass.RealTime && cur != target)
+                        proc.PriorityClass = target;
+
+                    _currentBoostedPid = fgPid;
+                    _currentBoostedName = name;
+                }
+            }
+            catch
+            {
+                _currentBoostedPid = 0;
+                _currentBoostedName = "";
+            }
         }
 
         // =====================================================================
@@ -432,10 +878,28 @@ namespace WinCenter
             _fixedTimerDeadline = (mins > 0 && _downloadModeActive) ? (DateTime?)DateTime.Now.AddMinutes(mins) : null;
         }
 
+        private void ApplyDownloadAntiHibernate(bool enable)
+        {
+            if (enable)
+            {
+                SystemServices.EnforceNoSleepOnPlan(_downloadPlanGuid);
+                SystemServices.SetPowerPlan(_downloadPlanGuid);
+                NativeWin32.AcquireKeepAwake("WinCenter: Modo Download Ativo (Anti-Hibernacao)", false);
+            }
+            else
+            {
+                NativeWin32.ReleaseKeepAwake();
+            }
+        }
+
         private void EnableDownloadMode()
         {
             SaveCurrentConfig();
+            if (_perfModeActive)
+                DisablePerformanceMode("Trocado p/ Download", false);
+
             int cap = GetSelectedCpuCap();
+            bool preventHib = F<CheckBox>("ChkPreventHibernate").IsChecked == true;
             _downloadModeActive = true;
             _modeStartTime = DateTime.Now;
             _sawActiveDownload = false;
@@ -443,8 +907,14 @@ namespace WinCenter
             CancelPendingAction();
 
             SystemServices.SetDownloadCpuCap(_downloadPlanGuid, cap);
+            if (preventHib)
+                SystemServices.EnforceNoSleepOnPlan(_downloadPlanGuid);
             SystemServices.SetPowerPlan(_downloadPlanGuid);
-            NativeWin32.SetThreadExecutionState(NativeWin32.ES_CONTINUOUS | NativeWin32.ES_SYSTEM_REQUIRED);
+
+            if (preventHib)
+                NativeWin32.AcquireKeepAwake("WinCenter: Modo Download Ativo (Anti-Hibernacao)", false);
+            else
+                NativeWin32.ReleaseKeepAwake();
 
             if (F<CheckBox>("ChkAutoMute").IsChecked == true && !NativeWin32.GetMute())
             {
@@ -468,13 +938,15 @@ namespace WinCenter
             UpdatePlanUI();
             UpdateFixedTimer();
             var st = F<TextBlock>("TxtAutoStatus");
-            st.Text = string.Format("Modo econômico ativo (CPU máx {0}%) — PC acordado e monitoramento ligado.", cap);
+            st.Text = string.Format("Modo econômico ativo (CPU máx {0}%) — {1}.",
+                cap,
+                preventHib ? "hibernação bloqueada (PowerRequest ativo)" : "monitoramento ligado");
             st.Foreground = BCyan;
 
             if (F<CheckBox>("ChkAutoMonitorOff").IsChecked == true) StartMonitorOffCountdown();
         }
 
-        private void DisableDownloadMode(string reason)
+        private void DisableDownloadMode(string reason, bool restoreOriginalPlan)
         {
             if (_downloadModeActive && _sessionBytes > 5242880.0)
             {
@@ -488,8 +960,10 @@ namespace WinCenter
             _monitorCountdown = 0;
             CancelPendingAction();
 
-            NativeWin32.SetThreadExecutionState(NativeWin32.ES_CONTINUOUS);
-            SystemServices.SetPowerPlan(_originalPlanGuid);
+            if (!_perfModeActive)
+                NativeWin32.ReleaseKeepAwake();
+            if (restoreOriginalPlan)
+                SystemServices.SetPowerPlan(_originalPlanGuid);
 
             if (_mutedByPanel)
             {
@@ -498,8 +972,12 @@ namespace WinCenter
                 UpdateMuteUI();
             }
 
-            F<Ellipse>("SideDot").Fill = BDim;
-            F<TextBlock>("SideModeLabel").Text = "Modo Normal";
+            if (!_perfModeActive)
+            {
+                F<Ellipse>("SideDot").Fill = BDim;
+                F<TextBlock>("SideModeLabel").Text = "Modo Normal";
+                if (_trayIcon != null) _trayIcon.Text = "WinCenter — Modo Normal";
+            }
             F<Button>("BtnMonitorOff").Content = "Apagar telas";
 
             var btn = F<Button>("BtnToggleMode");
@@ -507,12 +985,11 @@ namespace WinCenter
             btn.Background = BWhite;
             btn.Foreground = BBlack;
 
-            if (_trayIcon != null) _trayIcon.Text = "WinCenter — Modo Normal";
             if (_trayToggleItem != null) _trayToggleItem.Text = "Ativar Modo Download";
 
             UpdatePlanUI();
             var st = F<TextBlock>("TxtAutoStatus");
-            st.Text = "Plano original restaurado.";
+            st.Text = restoreOriginalPlan ? "Plano original restaurado." : "Modo Download pausado.";
             st.Foreground = BMuted;
         }
 
@@ -582,8 +1059,53 @@ namespace WinCenter
 
         private void LoadNetwork()
         {
+            _netLoadGen++;
+            int gen = _netLoadGen;
             _netAll = SystemServices.GetActiveNetworkItems();
             ApplyNetworkFilter();
+
+            // Resolve unique uncached remote IPs asynchronously (parallel, non-blocking)
+            var pendingIps = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in _netAll)
+            {
+                if (item.Domain == "…" && seen.Add(item.RemoteAddress))
+                    pendingIps.Add(item.RemoteAddress);
+            }
+            if (pendingIps.Count == 0) return;
+
+            var snapshot = new List<NetworkItemModel>(_netAll);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int idx = -1;
+                int workers = Math.Min(6, pendingIps.Count);
+                for (int w = 0; w < workers; w++)
+                {
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        while (true)
+                        {
+                            int myIdx = Interlocked.Increment(ref idx);
+                            if (myIdx >= pendingIps.Count || _netLoadGen != gen) break;
+                            string ip = pendingIps[myIdx];
+                            string dom = SystemServices.ResolveDomainCached(ip);
+                            if (_netLoadGen != gen) break;
+                            try
+                            {
+                                _win.Dispatcher.BeginInvoke(new Action(delegate
+                                {
+                                    if (_netLoadGen != gen) return;
+                                    foreach (var row in snapshot)
+                                    {
+                                        if (row.RemoteAddress == ip) row.Domain = dom;
+                                    }
+                                }));
+                            }
+                            catch { }
+                        }
+                    });
+                }
+            });
         }
 
         private void ApplyNetworkFilter()
@@ -598,12 +1120,56 @@ namespace WinCenter
                 if (q.Length > 0 &&
                     !n.ProcessName.ToLowerInvariant().Contains(q) &&
                     !n.RemoteAddress.ToLowerInvariant().Contains(q) &&
-                    !n.RemotePort.ToString().Contains(q)) continue;
+                    !n.RemotePort.ToString().Contains(q) &&
+                    !(n.Domain ?? "").ToLowerInvariant().Contains(q)) continue;
                 filtered.Add(n);
             }
             F<DataGrid>("GridNet").ItemsSource = filtered;
             F<TextBlock>("TxtNetSummary").Text = string.Format("{0} conexões externas ativas  ·  {1} processos usando internet agora",
                 _netAll.Count, uniqueProcs.Count);
+        }
+
+        private void ScanCleanupAsync()
+        {
+            if (_cleanScanInFlight) return;
+            _cleanScanInFlight = true;
+            var previewLbl = F<TextBlock>("TxtCleanTotalPreview");
+            if (previewLbl != null) previewLbl.Text = "Calculando…";
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                CleanupPreviewModel res = SystemServices.ScanCleanupSizes();
+                _cleanScanInFlight = false;
+                try
+                {
+                    _win.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        _cleanPreview = res;
+                        F<CheckBox>("ChkCleanTemp").Content    = string.Format("Temporários ({0})", SystemServices.FormatBytes(res.TempBytes));
+                        F<CheckBox>("ChkCleanRecycle").Content = res.RecycleItems > 0
+                            ? string.Format("Lixeira ({0} · {1})", SystemServices.FormatBytes(res.RecycleBytes), res.RecycleItems)
+                            : string.Format("Lixeira ({0})", SystemServices.FormatBytes(res.RecycleBytes));
+                        F<CheckBox>("ChkCleanShaders").Content = string.Format("Shaders DirectX ({0})", SystemServices.FormatBytes(res.ShaderBytes));
+                        F<CheckBox>("ChkCleanThumbs").Content  = string.Format("Miniaturas Explorer ({0})", SystemServices.FormatBytes(res.ThumbBytes));
+                        UpdateCleanupSelectedTotal();
+                    }));
+                }
+                catch { }
+            });
+        }
+
+        private void UpdateCleanupSelectedTotal()
+        {
+            if (_cleanPreview == null) return;
+            long total = 0;
+            if (F<CheckBox>("ChkCleanTemp").IsChecked == true)    total += _cleanPreview.TempBytes;
+            if (F<CheckBox>("ChkCleanRecycle").IsChecked == true) total += _cleanPreview.RecycleBytes;
+            if (F<CheckBox>("ChkCleanShaders").IsChecked == true) total += _cleanPreview.ShaderBytes;
+            if (F<CheckBox>("ChkCleanThumbs").IsChecked == true)  total += _cleanPreview.ThumbBytes;
+
+            string fmt = SystemServices.FormatBytes(total);
+            F<TextBlock>("TxtCleanTotalPreview").Text = "Liberável: " + fmt;
+            F<Button>("BtnCleanSelected").Content = total > 0 ? ("Limpar (" + fmt + ")") : "Limpar selecionados";
         }
 
         private void LoadDisks()
@@ -614,7 +1180,12 @@ namespace WinCenter
             var cardBd   = new SolidColorBrush(Color.FromRgb(31, 31, 38));
             var barTrack = new SolidColorBrush(Color.FromRgb(26, 26, 33));
 
-            foreach (var d in SystemServices.GetDisks())
+            var disks = SystemServices.GetDisks();
+            bool compact = disks.Count >= 5;
+            panel.Columns = compact ? 3 : 2;
+            double barMaxW = compact ? 168.0 : 260.0;
+
+            foreach (var d in disks)
             {
                 var card = new Border
                 {
@@ -622,24 +1193,36 @@ namespace WinCenter
                     BorderBrush = cardBd,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(10),
-                    Padding = new Thickness(12, 9, 12, 9),
-                    Margin = new Thickness(0, 0, 8, 8)
+                    Padding = compact ? new Thickness(10, 7, 10, 7) : new Thickness(12, 9, 12, 9),
+                    Margin = new Thickness(0, 0, 7, 7)
                 };
 
                 var sp = new StackPanel();
                 var g = new Grid();
-                g.Children.Add(new TextBlock { Text = string.Format("Disco {0}  ({1} GB)", d.Name, d.SizeGB), Foreground = BWhite, FontSize = 12, FontWeight = FontWeights.SemiBold });
-                g.Children.Add(new TextBlock { Text = string.Format("{0} GB livres ({1}%)", d.FreeGB, d.UsedPercent), Foreground = BMuted, FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Right });
+                g.Children.Add(new TextBlock
+                {
+                    Text = compact ? string.Format("{0} ({1} GB)", d.Name, d.SizeGB) : string.Format("Disco {0}  ({1} GB)", d.Name, d.SizeGB),
+                    Foreground = BWhite,
+                    FontSize = compact ? 11.2 : 12.0,
+                    FontWeight = FontWeights.SemiBold
+                });
+                g.Children.Add(new TextBlock
+                {
+                    Text = compact ? string.Format("{0:N0}G ({1}%)", d.FreeGB, d.UsedPercent) : string.Format("{0} GB livres ({1}%)", d.FreeGB, d.UsedPercent),
+                    Foreground = BMuted,
+                    FontSize = compact ? 10.0 : 10.5,
+                    HorizontalAlignment = HorizontalAlignment.Right
+                });
                 sp.Children.Add(g);
 
-                var track = new Border { Background = barTrack, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 8, 0, 0) };
+                var track = new Border { Background = barTrack, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 6, 0, 0) };
                 var fill  = new Border
                 {
                     Background = d.UsedPercent >= 85 ? BCoral : BWhite,
                     Height = 4,
                     CornerRadius = new CornerRadius(2),
                     HorizontalAlignment = HorizontalAlignment.Left,
-                    Width = Math.Max(8, Math.Round((d.UsedPercent / 100.0) * 260))
+                    Width = Math.Max(8, Math.Round((d.UsedPercent / 100.0) * barMaxW))
                 };
                 track.Child = fill;
                 sp.Children.Add(track);
@@ -663,7 +1246,8 @@ namespace WinCenter
             F<Button>("BtnClose").Click += delegate
             {
                 SaveCurrentConfig();
-                if (_downloadModeActive) DisableDownloadMode("Fechado pelo usuário");
+                if (_perfModeActive) DisablePerformanceMode("Fechado pelo usuário", true);
+                if (_downloadModeActive) DisableDownloadMode("Fechado pelo usuário", true);
                 _win.Close();
             };
 
@@ -672,9 +1256,12 @@ namespace WinCenter
                 _timer.Stop();
                 StopBackgroundAnimation();
                 SaveCurrentConfig();
-                if (_downloadModeActive)
+                RestoreAllBoostedPriorities();
+                NativeWin32.SetHighResolutionTimer(false);
+                SystemServices.RestoreDoNotDisturb(_cfg);
+                NativeWin32.ReleaseKeepAwake();
+                if (_downloadModeActive || _perfModeActive)
                 {
-                    NativeWin32.SetThreadExecutionState(NativeWin32.ES_CONTINUOUS);
                     SystemServices.SetPowerPlan(_originalPlanGuid);
                     if (_mutedByPanel) NativeWin32.SetMute(false);
                 }
@@ -682,16 +1269,188 @@ namespace WinCenter
             };
 
             // Navigation
-            F<Button>("NavDownload").Click  += delegate { ShowTab("Download"); };
-            F<Button>("NavStartup").Click   += delegate { ShowTab("Startup"); };
-            F<Button>("NavProcesses").Click += delegate { ShowTab("Processes"); };
-            F<Button>("NavNetwork").Click   += delegate { ShowTab("Network"); };
-            F<Button>("NavSystem").Click    += delegate { ShowTab("System"); };
+            F<Button>("NavPerformance").Click += delegate { ShowTab("Performance"); };
+            F<Button>("NavDownload").Click    += delegate { ShowTab("Download"); };
+            F<Button>("NavStartup").Click     += delegate { ShowTab("Startup"); };
+            F<Button>("NavProcesses").Click   += delegate { ShowTab("Processes"); };
+            F<Button>("NavNetwork").Click     += delegate { ShowTab("Network"); };
+            F<Button>("NavSystem").Click      += delegate { ShowTab("System"); };
 
-            // Tab 1 Download
+            // Tab 1 Performance
+            F<Button>("BtnTogglePerf").Click += delegate
+            {
+                if (_perfModeActive) DisablePerformanceMode("Encerrado manualmente", true);
+                else EnablePerformanceMode();
+            };
+            F<StackPanel>("PingTile").MouseLeftButtonDown += delegate
+            {
+                var cmb = F<ComboBox>("CmbPingHost");
+                cmb.SelectedIndex = (cmb.SelectedIndex == 0) ? 1 : 0;
+            };
+            F<ComboBox>("CmbPingHost").SelectionChanged += delegate
+            {
+                SaveCurrentConfig();
+                ResetPingUI();
+                TriggerPingSampleAsync();
+            };
+            F<CheckBox>("ChkPerfDnd").Click += delegate
+            {
+                SaveCurrentConfig();
+                if (_perfModeActive)
+                {
+                    bool on = F<CheckBox>("ChkPerfDnd").IsChecked == true;
+                    if (on) SystemServices.EnableDoNotDisturb(_cfg);
+                    else SystemServices.RestoreDoNotDisturb(_cfg);
+                    F<TextBlock>("TxtPerfStatus").Text = on
+                        ? "✓ Não Perturbe ativado — notificações do Windows silenciadas."
+                        : "Notificações do Windows reativadas.";
+                    F<TextBlock>("TxtPerfStatus").Foreground = on ? BEmerald : BMuted;
+                }
+            };
+            F<Button>("BtnPerfCloseHeavy").Click += delegate
+            {
+                if (_closingHeavy) return;
+                var apps = SystemServices.ParseHeavyAppsList(_cfg.HeavyAppsList);
+                if (apps.Count == 0)
+                {
+                    F<TextBlock>("TxtPerfStatus").Text = "Lista de apps pesados vazia — clique em ⚙ para configurar.";
+                    F<TextBlock>("TxtPerfStatus").Foreground = BMuted;
+                    return;
+                }
+                int running = SystemServices.CountRunningHeavyApps(apps);
+                if (running == 0)
+                {
+                    F<TextBlock>("TxtPerfStatus").Text = "Nenhum app pesado da sua lista está rodando agora.";
+                    F<TextBlock>("TxtPerfStatus").Foreground = BMuted;
+                    return;
+                }
+                _closingHeavy = true;
+                F<Button>("BtnPerfCloseHeavy").Content = "Fechando…";
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    int closedApps, closedProcs;
+                    double freedMB;
+                    SystemServices.CloseHeavyApps(apps, out closedApps, out closedProcs, out freedMB);
+                    _closingHeavy = false;
+                    try
+                    {
+                        _win.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            NativeWin32.GetMemoryGB(out _usedRamGB, out _totalRamGB);
+                            UpdateHeavyAppsBadge();
+                            F<TextBlock>("TxtPerfStatus").Text = freedMB > 0
+                                ? string.Format("✓ Modo Foco: {0} app(s) encerrado(s) ({1} processos · ~{2:N0} MB RAM livres).", closedApps, closedProcs, freedMB)
+                                : string.Format("✓ Modo Foco: {0} app(s) encerrado(s) ({1} processos).", closedApps, closedProcs);
+                            F<TextBlock>("TxtPerfStatus").Foreground = BEmerald;
+                        }));
+                    }
+                    catch { }
+                });
+            };
+            F<Button>("BtnPerfEditHeavy").Click += delegate
+            {
+                string updated = HeavyAppsDialog.Show(_win, _cfg.HeavyAppsList);
+                if (updated != null)
+                {
+                    _cfg.HeavyAppsList = updated;
+                    SystemServices.SaveConfig(_cfg);
+                    UpdateHeavyAppsBadge();
+                    var count = SystemServices.ParseHeavyAppsList(updated).Count;
+                    F<TextBlock>("TxtPerfStatus").Text = string.Format("✓ Lista de apps pesados salva ({0} itens configurados).", count);
+                    F<TextBlock>("TxtPerfStatus").Foreground = BEmerald;
+                }
+            };
+            F<Button>("BtnPerfTrimNow").Click += delegate
+            {
+                int count;
+                double freedMB = NativeWin32.TrimWorkingSets(out count);
+                NativeWin32.GetMemoryGB(out _usedRamGB, out _totalRamGB);
+                F<TextBlock>("TxtPerfStatus").Text = freedMB > 0
+                    ? string.Format("✓ {0:N0} MB de RAM liberados ({1} processos compactados).", freedMB, count)
+                    : string.Format("✓ RAM otimizada ({0} processos analisados).", count);
+                F<TextBlock>("TxtPerfStatus").Foreground = BEmerald;
+            };
+            F<Button>("BtnPerfGameMode").Click += delegate
+            {
+                bool next = !SystemServices.GetGameModeEnabled();
+                SystemServices.SetGameModeEnabled(next);
+                UpdateGameModeUI();
+                F<TextBlock>("TxtPerfStatus").Text = next ? "✓ Modo de Jogo do Windows ativado." : "Modo de Jogo do Windows desativado.";
+                F<TextBlock>("TxtPerfStatus").Foreground = next ? BEmerald : BMuted;
+            };
+            F<ComboBox>("CmbPerfProfile").SelectionChanged += delegate
+            {
+                int profIdx = F<ComboBox>("CmbPerfProfile").SelectedIndex;
+                SystemServices.ConfigureMaxPerfPowerPlan(_maxPerfPlanGuid, profIdx, F<CheckBox>("ChkPerfKeepAwake").IsChecked == true);
+                if (_perfModeActive)
+                {
+                    SystemServices.SetPowerPlan(_maxPerfPlanGuid);
+                    F<TextBlock>("TxtPerfCpuSub").Text = GetPerfProfileLabel(profIdx);
+                }
+                SaveCurrentConfig();
+            };
+            F<ComboBox>("CmbPerfPriority").SelectionChanged += delegate
+            {
+                if (_perfModeActive && _currentBoostedPid > 0)
+                {
+                    RestoreSingleBoostedPid(_currentBoostedPid);
+                    _currentBoostedPid = 0;
+                    UpdateForegroundBoost();
+                }
+                SaveCurrentConfig();
+            };
+            F<CheckBox>("ChkPerfKeepAwake").Click += delegate
+            {
+                SaveCurrentConfig();
+                if (_perfModeActive)
+                {
+                    bool on = F<CheckBox>("ChkPerfKeepAwake").IsChecked == true;
+                    bool disp = F<CheckBox>("ChkPerfKeepDisplay").IsChecked == true;
+                    if (on)
+                    {
+                        SystemServices.EnforceNoSleepOnPlan(_maxPerfPlanGuid);
+                        SystemServices.SetPowerPlan(_maxPerfPlanGuid);
+                        NativeWin32.AcquireKeepAwake("WinCenter: Modo Desempenho Maximo", disp);
+                    }
+                    else
+                    {
+                        NativeWin32.ReleaseKeepAwake();
+                    }
+                }
+            };
+            F<CheckBox>("ChkPerfKeepDisplay").Click += delegate
+            {
+                SaveCurrentConfig();
+                if (_perfModeActive && F<CheckBox>("ChkPerfKeepAwake").IsChecked == true)
+                {
+                    bool disp = F<CheckBox>("ChkPerfKeepDisplay").IsChecked == true;
+                    NativeWin32.AcquireKeepAwake("WinCenter: Modo Desempenho Maximo", disp);
+                }
+            };
+            F<CheckBox>("ChkPerfLowLatency").Click += delegate
+            {
+                SaveCurrentConfig();
+                if (_perfModeActive)
+                {
+                    NativeWin32.SetHighResolutionTimer(F<CheckBox>("ChkPerfLowLatency").IsChecked == true);
+                    F<TextBlock>("TxtPerfTimerSub").Text = NativeWin32.IsHighResTimerActive ? "Timer: 1,0 ms" : "Timer: padrão";
+                }
+            };
+            F<CheckBox>("ChkPerfBoostForeground").Click += delegate
+            {
+                SaveCurrentConfig();
+                if (_perfModeActive)
+                {
+                    if (F<CheckBox>("ChkPerfBoostForeground").IsChecked == true) UpdateForegroundBoost();
+                    else { RestoreAllBoostedPriorities(); F<TextBlock>("TxtPerfFocus").Text = "Auto-Boost off"; }
+                }
+            };
+            F<CheckBox>("ChkPerfTrimRam").Click += delegate { SaveCurrentConfig(); };
+
+            // Tab 2 Download
             F<Button>("BtnToggleMode").Click += delegate
             {
-                if (_downloadModeActive) DisableDownloadMode("Encerrado manualmente");
+                if (_downloadModeActive) DisableDownloadMode("Encerrado manualmente", true);
                 else EnableDownloadMode();
             };
             F<Button>("BtnMonitorOff").Click += delegate { StartMonitorOffCountdown(); };
@@ -701,14 +1460,7 @@ namespace WinCenter
                 _mutedByPanel = false;
                 UpdateMuteUI();
             };
-            F<Button>("BtnCyclePlan").Click += delegate
-            {
-                string cur = SystemServices.GetActivePowerPlanGuid();
-                if (cur == _originalPlanGuid) SystemServices.SetPowerPlan(SystemServices.GUID_BALANCED);
-                else if (cur == SystemServices.GUID_BALANCED) { SystemServices.SetDownloadCpuCap(_downloadPlanGuid, GetSelectedCpuCap()); SystemServices.SetPowerPlan(_downloadPlanGuid); }
-                else { if (_downloadModeActive) DisableDownloadMode("Alternado p/ Normal"); else SystemServices.SetPowerPlan(_originalPlanGuid); }
-                UpdatePlanUI();
-            };
+            F<Button>("BtnCyclePlan").Click += delegate { CyclePowerPlan(); };
 
             F<ComboBox>("CmbCpuCap").SelectionChanged += delegate
             {
@@ -721,6 +1473,19 @@ namespace WinCenter
             F<ComboBox>("CmbIdleMinutes").SelectionChanged += delegate { SaveCurrentConfig(); };
             F<ComboBox>("CmbThreshold").SelectionChanged   += delegate { SaveCurrentConfig(); };
 
+            F<CheckBox>("ChkPreventHibernate").Click += delegate
+            {
+                SaveCurrentConfig();
+                if (_downloadModeActive)
+                {
+                    bool on = F<CheckBox>("ChkPreventHibernate").IsChecked == true;
+                    ApplyDownloadAntiHibernate(on);
+                    F<TextBlock>("TxtAutoStatus").Text = on
+                        ? "✓ Anti-hibernação ativada (PowerRequest + plano sem hibernar)."
+                        : "Anti-hibernação desativada — Windows pode suspender normalmente.";
+                    F<TextBlock>("TxtAutoStatus").Foreground = on ? BCyan : BMuted;
+                }
+            };
             F<CheckBox>("ChkAutoMonitorOff").Click += delegate { SaveCurrentConfig(); };
             F<CheckBox>("ChkAutoIdle").Click       += delegate { SaveCurrentConfig(); };
             F<CheckBox>("ChkWaitDisk").Click       += delegate { SaveCurrentConfig(); };
@@ -858,8 +1623,38 @@ namespace WinCenter
                 if (F<CheckBox>("ChkAnimateBg").IsChecked == true) StartBackgroundAnimation();
                 else StopBackgroundAnimation();
             };
-            F<Button>("BtnRefreshDisks").Click += delegate { LoadDisks(); F<TextBlock>("TxtSysLog").Text = "Discos atualizados."; };
-            F<Button>("BtnCleanTemp").Click    += delegate { F<TextBlock>("TxtSysLog").Text = SystemServices.CleanTempFiles(); LoadDisks(); };
+            F<Button>("BtnRefreshDisks").Click += delegate { LoadDisks(); ScanCleanupAsync(); F<TextBlock>("TxtSysLog").Text = "Discos e limpeza atualizados."; };
+            F<Button>("BtnScanClean").Click    += delegate { ScanCleanupAsync(); F<TextBlock>("TxtSysLog").Text = "Recalculando espaço liberável…"; };
+            F<CheckBox>("ChkCleanTemp").Click    += delegate { SaveCurrentConfig(); UpdateCleanupSelectedTotal(); };
+            F<CheckBox>("ChkCleanRecycle").Click += delegate { SaveCurrentConfig(); UpdateCleanupSelectedTotal(); };
+            F<CheckBox>("ChkCleanShaders").Click += delegate { SaveCurrentConfig(); UpdateCleanupSelectedTotal(); };
+            F<CheckBox>("ChkCleanThumbs").Click  += delegate { SaveCurrentConfig(); UpdateCleanupSelectedTotal(); };
+            F<Button>("BtnCleanSelected").Click  += delegate
+            {
+                bool cTemp    = F<CheckBox>("ChkCleanTemp").IsChecked == true;
+                bool cRecycle = F<CheckBox>("ChkCleanRecycle").IsChecked == true;
+                bool cShaders = F<CheckBox>("ChkCleanShaders").IsChecked == true;
+                bool cThumbs  = F<CheckBox>("ChkCleanThumbs").IsChecked == true;
+                F<Button>("BtnCleanSelected").IsEnabled = false;
+                F<Button>("BtnCleanSelected").Content = "Limpando…";
+                F<TextBlock>("TxtSysLog").Text = "Executando limpeza segura…";
+
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    string msg = SystemServices.CleanSelectedCategories(cTemp, cRecycle, cShaders, cThumbs);
+                    try
+                    {
+                        _win.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            F<Button>("BtnCleanSelected").IsEnabled = true;
+                            F<TextBlock>("TxtSysLog").Text = msg;
+                            LoadDisks();
+                            ScanCleanupAsync();
+                        }));
+                    }
+                    catch { }
+                });
+            };
             F<Button>("BtnFlushDns").Click     += delegate { SystemServices.RunHidden("ipconfig.exe", "/flushdns"); F<TextBlock>("TxtSysLog").Text = "✓ Cache DNS limpo com sucesso."; };
             F<Button>("BtnRestartExp").Click   += delegate
             {
@@ -902,9 +1697,55 @@ namespace WinCenter
             F<Polygon>("SparkArea").Points  = ptsArea;
         }
 
+        private void UpdatePerfSparkline()
+        {
+            var canvas = F<Canvas>("PerfSparkCanvas");
+            if (canvas == null || canvas.ActualWidth < 20 || canvas.ActualHeight < 10) return;
+            double w = canvas.ActualWidth;
+            double h = canvas.ActualHeight;
+            double[] vals = _cpuHistory.ToArray();
+
+            var ptsLine = new PointCollection();
+            var ptsArea = new PointCollection();
+            ptsArea.Add(new Point(0, h));
+            for (int i = 0; i < vals.Length; i++)
+            {
+                double x = (i / (double)(vals.Length - 1)) * w;
+                double clamped = Math.Max(0, Math.Min(100, vals[i]));
+                double y = h - ((clamped / 100.0) * (h - 6)) - 2;
+                var pt = new Point(x, y);
+                ptsLine.Add(pt);
+                ptsArea.Add(pt);
+            }
+            ptsArea.Add(new Point(w, h));
+            F<Polyline>("PerfSparkLine").Points = ptsLine;
+            F<Polygon>("PerfSparkArea").Points  = ptsArea;
+        }
+
         private void OnTick(object sender, EventArgs e)
         {
             _tickCount++;
+
+            // Periodic anti-hibernation / keep-awake heartbeat every 30s
+            if ((_tickCount % 30) == 0)
+            {
+                if (_downloadModeActive && F<CheckBox>("ChkPreventHibernate").IsChecked == true)
+                    NativeWin32.RefreshKeepAwake(false);
+                else if (_perfModeActive && F<CheckBox>("ChkPerfKeepAwake").IsChecked == true)
+                    NativeWin32.RefreshKeepAwake(F<CheckBox>("ChkPerfKeepDisplay").IsChecked == true);
+            }
+
+            if (_perfModeActive)
+                UpdateForegroundBoost();
+
+            // Live Ping / Jitter sample every 2s when Performance tab is visible or Performance Mode is active
+            bool perfVisible = _win.IsVisible && F<Grid>("PagePerformance").Visibility == Visibility.Visible;
+            if ((_tickCount % 2) == 0 && (perfVisible || _perfModeActive))
+                TriggerPingSampleAsync();
+
+            // Refresh heavy apps running badge every 4s when Performance tab is visible
+            if ((_tickCount % 4) == 0 && perfVisible)
+                UpdateHeavyAppsBadge();
 
             if (_monitorCountdown > 0)
             {
@@ -941,6 +1782,24 @@ namespace WinCenter
                 F<TextBlock>("HdrTelemetry").Text = string.Format("CPU {0}%  ·  RAM {1:N1} / {2:N1} GB  ·  ↓ {3:N1} MB/s",
                     cpuPct, _usedRamGB, _totalRamGB, mbPerSec);
 
+                // Performance telemetry
+                double freeRam = Math.Max(0, _totalRamGB - _usedRamGB);
+                F<TextBlock>("TxtPerfCpu").Text = string.Format("{0}%", cpuPct);
+                F<TextBlock>("TxtPerfRam").Text = string.Format("{0:N1} / {1:N0} GB", _usedRamGB, _totalRamGB);
+                F<TextBlock>("TxtPerfRamSub").Text = string.Format("Livre: {0:N1} GB", freeRam);
+                if (_perfModeActive)
+                {
+                    if (F<CheckBox>("ChkPerfBoostForeground").IsChecked == true)
+                        F<TextBlock>("TxtPerfFocus").Text = string.IsNullOrEmpty(_currentBoostedName) ? "Aguardando app" : _currentBoostedName;
+                    else
+                        F<TextBlock>("TxtPerfFocus").Text = "Auto-Boost off";
+                }
+
+                _cpuHistory.Dequeue();
+                _cpuHistory.Enqueue(cpuPct);
+                if (F<Grid>("PagePerformance").Visibility == Visibility.Visible) UpdatePerfSparkline();
+
+                // Download telemetry
                 F<TextBlock>("TxtSpeed").Text = string.Format("{0:N1} MB/s", mbPerSec);
                 F<TextBlock>("TxtMbps").Text  = string.Format("{0:N0} Mbps", mbps);
                 F<TextBlock>("TxtDisk").Text  = string.Format("{0:N1} MB/s", diskMBps);
@@ -951,10 +1810,16 @@ namespace WinCenter
                 _speedHistory.Enqueue(mbPerSec);
                 if (F<Grid>("PageDownload").Visibility == Visibility.Visible) UpdateSparkline();
 
-                if (_downloadModeActive)
+                if (_perfModeActive)
+                {
+                    TimeSpan el = now - _perfStartTime;
+                    F<TextBlock>("SideSubInfo").Text = string.Format("Máximo · {0:00}:{1:00}:{2:00}", (int)el.TotalHours, el.Minutes, el.Seconds);
+                }
+                else if (_downloadModeActive)
                 {
                     TimeSpan el = now - _modeStartTime;
-                    F<TextBlock>("SideSubInfo").Text = string.Format("Econômico · {0:00}:{1:00}:{2:00}", (int)el.TotalHours, el.Minutes, el.Seconds);
+                    string hibTag = (F<CheckBox>("ChkPreventHibernate").IsChecked == true) ? "Acordado" : "Econômico";
+                    F<TextBlock>("SideSubInfo").Text = string.Format("{0} · {1:00}:{2:00}:{3:00}", hibTag, (int)el.TotalHours, el.Minutes, el.Seconds);
                 }
             }
 
@@ -977,13 +1842,13 @@ namespace WinCenter
                 {
                     string act = _pendingAction;
                     CancelPendingAction();
-                    if (act == "max") { DisableDownloadMode("Concluído → Normal"); }
+                    if (act == "max") { DisableDownloadMode("Concluído → Normal", true); }
                     else
                     {
                         _cfg.LastSessionText = string.Format("Última sessão ({0}): {1} · {2}",
                             DateTime.Now.ToString("dd/MM HH:mm"), SystemServices.FormatBytes(_sessionBytes), lbl);
                         SystemServices.SaveConfig(_cfg);
-                        NativeWin32.SetThreadExecutionState(NativeWin32.ES_CONTINUOUS);
+                        NativeWin32.ReleaseKeepAwake();
                         SystemServices.SetPowerPlan(_originalPlanGuid);
                         if (_mutedByPanel) NativeWin32.SetMute(false);
                         if (act == "sleep")          NativeWin32.SetSuspendState(false, true, false);
